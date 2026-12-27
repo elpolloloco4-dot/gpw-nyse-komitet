@@ -1,0 +1,69 @@
+{
+  "generated_at_utc": "2026-12-27T09:54:17.490552+00:00",
+  "generated_at_warsaw": "2026-12-27 10:54 CET",
+  "scanned_total": 475,
+  "passed_total": 54,
+  "passed_value": 17,
+  "passed_growth": 37,
+  "selected_count": 5,
+  "selected_tickers": [
+    {
+      "ticker": "MU",
+      "market": "NASDAQ",
+      "path": "Growth",
+      "score": 98.26
+    },
+    {
+      "ticker": "NVDA",
+      "market": "NASDAQ",
+      "path": "Growth",
+      "score": 95.42
+    },
+    {
+      "ticker": "WAS.WA",
+      "market": "GPW",
+      "path": "Growth",
+      "score": 86.83
+    },
+    {
+      "ticker": "ALR.WA",
+      "market": "GPW",
+      "path": "Value",
+      "score": 60.78
+    },
+    {
+      "ticker": "LYB",
+      "market": "NYSE",
+      "path": "Value",
+      "score": 54.63
+    }
+  ],
+  "excluded_china_hk_vie_count": 0,
+  "excluded_china_hk_vie_samples": [],
+  "excluded_early_biotech_count": 3,
+  "excluded_early_biotech_samples": [
+    {
+      "ticker": "RVU.WA",
+      "name": "RVU C.XWAR PLN",
+      "reason": "biotech_clinical_stage:clinical-stage"
+    },
+    {
+      "ticker": "MAB.WA",
+      "name": "MAB C.XWAR PLN",
+      "reason": "biotech_low_or_no_revenue:16524000"
+    },
+    {
+      "ticker": "PHR.WA",
+      "name": "PHR C.XWAR PLN",
+      "reason": "biotech_low_or_no_revenue:1212000"
+    }
+  ],
+  "filter_rejection_breakdown": {
+    "failed_value_and_growth": 174,
+    "value_no_dip_signal": 18,
+    "no_price_or_info": 5,
+    "mcap_below_200m_pln": 17,
+    "low_gpw_liquidity": 9
+  },
+  "errors": 195
+}

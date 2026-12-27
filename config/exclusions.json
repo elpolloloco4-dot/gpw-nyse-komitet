@@ -1,0 +1,81 @@
+{
+  "excluded_countries": [
+    "China",
+    "Hong Kong",
+    "Macau",
+    "People's Republic of China",
+    "PRC"
+  ],
+  "vie_havens_requiring_summary_check": [
+    "Cayman Islands",
+    "British Virgin Islands",
+    "Bermuda",
+    "Singapore",
+    "Ireland",
+    "Marshall Islands"
+  ],
+  "china_hk_summary_keywords": [
+    "people's republic of china",
+    "mainland china",
+    "in china",
+    "across china",
+    "chinese market",
+    "variable interest entity",
+    "vie structure",
+    "hong kong",
+    "shenzhen",
+    "shanghai",
+    "beijing",
+    "guangzhou",
+    "hangzhou",
+    "chengdu",
+    "suzhou",
+    "macau",
+    "greater china",
+    "prc subsidiaries",
+    "operating in the prc"
+  ],
+  "china_hk_domain_suffixes": [
+    ".cn",
+    ".hk",
+    ".com.cn",
+    ".com.hk"
+  ],
+  "hard_excluded_tickers": [
+    "BABA", "PDD", "JD", "BIDU", "NTES", "TCOM", "NIO", "XPEV", "LI",
+    "ZK", "ZTO", "YUMC", "FUTU", "TIGR", "BILI", "IQ", "TME", "VIPS",
+    "BEKE", "HTHT", "QFIN", "LU", "FINV", "MNSO", "ATAT", "TAL", "EDU",
+    "GOTU", "BGNE", "ZLAB", "HCM", "LEGN", "KWEB", "FXI", "MCHI",
+    "YMM", "WB", "ZH", "KC", "GDS", "VNET", "ATHM", "BZ", "DOYU",
+    "HUYA", "MOMO", "YALA", "YY", "LKNCY", "TCEHY", "BYDDY", "XIACY",
+    "PNGAY", "MPNGY", "SMICY", "LNVGY",
+    "DQ", "JKS", "CSIQ", "RLX", "TUYA", "HSAI", "WRD", "PONY",
+    "YRD", "NOAH", "JFIN", "LX", "XNET", "SOHU", "NIU", "EH",
+    "AMTD", "HKD", "TOP", "MEGL", "MTC", "CANG", "UXIN", "BZUN",
+    "DADA", "DDL", "API"
+  ],
+  "biotech_industries": [
+    "Biotechnology"
+  ],
+  "biotech_early_stage_keywords": [
+    "clinical-stage",
+    "clinical stage",
+    "preclinical",
+    "pre-clinical",
+    "no approved products",
+    "no commercialized products",
+    "has not generated any revenue from product sales",
+    "development-stage",
+    "investigational",
+    "phase 1",
+    "phase 2",
+    "phase i",
+    "phase ii",
+    "drug candidate",
+    "product candidates"
+  ],
+  "biotech_commercial_revenue_min": {
+    "US_USD": 50000000,
+    "GPW_PLN": 20000000
+  }
+}

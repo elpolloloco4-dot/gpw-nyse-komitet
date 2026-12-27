@@ -1,0 +1,65 @@
+{
+  "gpw_wig20": [
+    "PKO.WA", "PEO.WA", "PZU.WA", "PKN.WA", "KGH.WA", "DNP.WA", "LPP.WA",
+    "ALE.WA", "SPL.WA", "CDR.WA", "KRU.WA", "KTY.WA", "BDX.WA", "ALR.WA",
+    "MBK.WA", "OPL.WA", "PGE.WA", "JSW.WA", "PCO.WA", "CPS.WA"
+  ],
+  "gpw_mwig40": [
+    "XTB.WA", "BFT.WA", "ACP.WA", "DOM.WA", "DVL.WA", "GPW.WA", "ING.WA",
+    "MIL.WA", "BHW.WA", "EUR.WA", "ENA.WA", "TPE.WA", "CAR.WA", "ASB.WA",
+    "APR.WA", "ATT.WA", "TEN.WA", "TXT.WA", "11B.WA", "HUG.WA", "RBW.WA",
+    "SNT.WA", "ABE.WA", "NEU.WA", "WPL.WA", "MBR.WA", "LWB.WA", "PLW.WA",
+    "CLN.WA", "MRC.WA", "PXM.WA", "GTN.WA", "ERB.WA", "ABS.WA", "ENT.WA",
+    "ZAB.WA", "MDV.WA"
+  ],
+  "gpw_swig80": [
+    "VRC.WA", "MRB.WA", "TOR.WA", "VOX.WA", "SLV.WA", "RVU.WA", "MAB.WA",
+    "ATC.WA", "AMB.WA", "SHO.WA", "CBF.WA", "OPN.WA", "PCR.WA", "CMP.WA",
+    "ASE.WA", "BML.WA", "IMC.WA", "KGN.WA", "MCL.WA", "MLG.WA", "PCF.WA",
+    "PEP.WA", "SGN.WA", "STP.WA", "STX.WA", "TOA.WA", "UNT.WA", "VGO.WA",
+    "VOT.WA", "WLT.WA", "DIG.WA", "CRI.WA", "DAD.WA", "KRC.WA", "PHR.WA",
+    "SFD.WA", "SWG.WA", "TAR.WA", "WTN.WA", "ACT.WA", "VRG.WA", "SEL.WA",
+    "SNX.WA", "MIR.WA", "AGO.WA", "AST.WA", "DCR.WA", "GRX.WA", "BMC.WA"
+  ],
+  "gpw_other_liquid": [
+    "BIO.WA", "ZEP.WA", "PKP.WA", "SKH.WA", "PCE.WA", "PAS.WA", "FMF.WA",
+    "NWG.WA", "ATD.WA", "CIG.WA", "DAT.WA", "DBC.WA", "ECH.WA", "FRO.WA",
+    "GTC.WA", "ICE.WA", "INC.WA", "KGL.WA", "LTX.WA", "MCR.WA", "MNC.WA",
+    "MSZ.WA", "OND.WA", "PJP.WA", "PRT.WA", "QRS.WA",
+    "RLP.WA", "RWL.WA", "SAN.WA", "SEK.WA", "SFS.WA", "SHG.WA", "SNK.WA",
+    "TRK.WA", "ULM.WA", "UNI.WA", "WAS.WA", "WIK.WA", "ZUE.WA"
+  ],
+  "us_value_dividend_seed": [
+    "JNJ", "PG", "KO", "PEP", "CVX", "XOM", "COP", "EOG", "SLB",
+    "ABBV", "BMY", "PFE", "MRK", "GILD", "AMGN", "CVS", "CI", "UNH", "MDT",
+    "VZ", "T", "CMCSA", "O", "VICI", "PLD", "PSA", "SPG",
+    "JPM", "BAC", "WFC", "C", "USB", "PNC", "TFC", "PRU", "MET", "AFL", "ALL", "CB", "TRV",
+    "BLK", "TROW", "BEN", "IVZ", "SCHW",
+    "UNP", "UPS", "FDX", "CSX", "NSC", "LMT", "RTX", "GD", "NOC",
+    "CAT", "DE", "MMM", "EMR", "ITW", "HON", "CMI", "PCAR", "SNA",
+    "HD", "LOW", "TGT", "BBY", "KSS", "DG", "DLTR",
+    "TXN", "QCOM", "CSCO", "IBM", "HPQ", "NXPI", "SWKS", "MCHP",
+    "NEE", "DUK", "SO", "AEP", "D", "EXC", "XEL", "ED", "WEC", "ES",
+    "KMB", "GIS", "KHC", "CAG", "CPB", "SJM", "HSY", "MDLZ", "CLX", "MO", "PM",
+    "DOW", "LYB", "EMN", "APD", "PPG", "NUE", "STLD", "FCX", "NEM",
+    "F", "GM", "WHR", "HAS", "MAT", "VLO", "MPC", "PSX", "OKE", "WMB", "KMI"
+  ],
+  "us_growth_seed": [
+    "NVDA", "AVGO", "AMD", "ANET", "ASML", "KLAC", "LRCX", "AMAT", "MU",
+    "MRVL", "MPWR", "ON", "SMCI", "VRT", "CEG", "VST", "GEV", "PWR",
+    "PLTR", "CRWD", "PANW", "FTNT", "ZS", "NET", "DDOG", "SNOW", "MDB",
+    "NOW", "ADBE", "CRM", "INTU", "APP", "TTD", "DUOL", "SHOP", "MELI",
+    "NU", "SOFI", "HOOD", "COIN", "AFRM", "TOST", "PYPL", "V", "MA",
+    "IBKR", "LPLA", "SPOT", "NFLX", "UBER", "DASH", "ABNB",
+    "BKNG", "RCL", "CAVA", "CMG", "WING", "CELH", "ELF", "ONON", "DECK",
+    "LULU", "COST", "WMT", "AMZN", "GOOGL", "META", "MSFT", "AAPL",
+    "AXON", "TDG", "HEI", "HWM", "KTOS", "RKLB", "ASTS",
+    "LLY", "NVO", "ISRG", "BSX", "SYK", "DXCM", "PODD", "HIMS", "TMDX",
+    "VEEV", "MEDP", "HALO", "EXEL", "VRTX", "REGN", "ARGX", "ALNY",
+    "FIX", "EME", "URI", "TT", "CARR", "ETN", "PH", "ODFL", "SAIA",
+    "FICO", "MSI", "TYL", "GWRE", "MANH", "HUBS", "TEAM", "GTLB", "IOT",
+    "ESTC", "MNDY", "WDAY", "GDDY", "WIX", "FSLR", "ENPH",
+    "TRGP", "EQT", "CCJ", "AEM", "SCCO",
+    "PGR", "KNSL", "RYAN", "BRO", "AJG", "APO", "KKR", "BX", "ARES"
+  ]
+}
