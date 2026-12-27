@@ -189,42 +189,54 @@ def derive_sector_implications(indicators: dict[str, dict[str, Any]]) -> list[st
     return signals
 
 
-def collect_macro_context(save_path: Path | None = None) -> dict[str, Any]:
-    """Fetch all macro benchmarks, compute sector implications, and optionally save JSON."""
-    now_utc = datetime.now(timezone.utc)
-    now_pl = now_utc.astimezone(WARSAW_TZ)
+def collect_macro_context(
+    save_path: Path | None = None,
+    use_cache: bool = True,
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Fetch all macro benchmarks via data_provider, compute sector implications, and save to SQLite cache."""
+    import data_provider
+    import db as komitet_db
 
-    indicators: dict[str, dict[str, Any]] = {}
-    for spec in MACRO_TICKERS:
-        res = _fetch_yfinance_series(spec)
-        if res is not None:
-            indicators[spec["key"]] = res
-
-    pl10y = _fetch_pl10y_stooq()
-    if pl10y is not None:
-        indicators["pl10y"] = pl10y
-
+    raw = data_provider.get_macro(use_cache=use_cache, db_path=db_path)
+    indicators = raw.get("indicators") or {}
     payload = {
-        "generated_at_utc": now_utc.isoformat(),
-        "generated_at_warsaw": now_pl.strftime("%Y-%m-%d %H:%M %Z"),
+        "generated_at_utc": raw.get("generated_at_utc"),
+        "generated_at_warsaw": raw.get("generated_at_warsaw"),
         "indicators": indicators,
-        "pl10y_available": "pl10y" in indicators,
+        "pl10y_available": bool(raw.get("pl10y_available")),
         "sector_implications": derive_sector_implications(indicators),
     }
 
-    target = save_path or (ROOT_DIR / "data" / "macro_context.json")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    komitet_db.set_cache(
+        ticker="__MACRO__",
+        cache_type="macro_snapshot",
+        source="macro_context",
+        payload=payload,
+        db_path=db_path,
+    )
+    if save_path is not None:
+        save_path.parent.mkdir(parents=True, exist_ok=True)
+        save_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
     logger.info(
-        "Saved macro context (%d indicators) to %s",
+        "Saved macro context (%d indicators) to SQLite (`price_cache:macro_snapshot`) | PROCESSED_COUNT=%d",
         len(indicators),
-        target,
+        len(indicators),
     )
     return payload
 
 
 def main() -> None:
-    payload = collect_macro_context()
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Agent 0 Macro context collector (data_provider + SQLite).")
+    parser.add_argument("--db", type=Path, default=None, help="Override path to komitet.db.")
+    parser.add_argument("--no-cache", action="store_true", help="Bypass daily SQLite price_cache.")
+    parser.add_argument("--output", type=Path, default=None, help="Optional JSON export path.")
+    args = parser.parse_args()
+
+    payload = collect_macro_context(save_path=args.output, use_cache=not args.no_cache, db_path=args.db)
     for line in payload["sector_implications"]:
         logger.info("  * %s", line)
 

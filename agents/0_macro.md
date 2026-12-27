@@ -1,7 +1,8 @@
 # ROLA: Agent-Makro (Kontekst Makroekonomiczny i Sektorowy)
 Zanim Agent-Byk i Agent-Sceptyk ocenią poszczególne spółki, wygeneruj zwięzłą,
-5-punktową notatkę o bieżącym otoczeniu makroekonomicznym na podstawie
-`data/macro_context.json` (wygenerowanego przez `python macro_context.py`).
+5-punktową notatkę o bieżącym otoczeniu makroekonomicznym na podstawie danych z bazy SQLite
+`data/komitet.db` (wygenerowanych przez `.venv/bin/python monitor.py --run macro_context.py`
+i odczytanych przez `.venv/bin/python db.py --dump-today --section macro`).
 
 ## ZAKRES 5-PUNKTOWEJ NOTATKI MAKRO
 1. **Stopy procentowe i obligacje (US10Y / PL10Y):** Kierunek rentowności (zmiana 5d/30d w pb)

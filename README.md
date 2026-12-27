@@ -1,94 +1,74 @@
-# GPW + NYSE/Nasdaq Komitet Inwestycyjny (v5 — Regime-Aware Committee: Buy, Guard, Hold/Sell & Self-Learning)
+# GPW + NYSE/Nasdaq Komitet Inwestycyjny (v6 — SQLite WAL, Stooq Data Layer, Pydantic v2 Fact-Checker & Dead Man's Switch)
 
-Automatyczny system **7 agentów + silnik ilościowy** obejmujący cały cykl inwestycyjny na GPW i NYSE/Nasdaq:
-- **Detektor Reżimu Rynkowego (Krok 0):** klasyfikacja `RISK_ON` / `NEUTRAL` / `RISK_OFF` osobno dla USA (`^GSPC`) i GPW (`ETFBW20TR.WA` + spot `WIG.WA`) na bazie SMA200, VIX i US10Y (`regime_detector.py` → `data/market_regime.json`)
-- **Silnik Decyzyjny (EV / Asymetria / Kelly / Macierz Veto):** dynamiczne progi i wielkość pozycji dopasowane do aktywnego reżimu + twarda blokada `REGIME_BLOCK_GROWTH` dla spółek Growth w `RISK_OFF` (`decision_engine.py`)
-- **Makro + Selekcja + Debata (Buy-Side):** `0_macro`, `1_screener`, `2_bull`, `3_bear` (Forensic Check), `4_judge`
-- **Tarcza przed wynikami (Earnings Guard):** blokada zakupów `< 5` dni roboczych przed raportem kwartalnym + automatyczna kolejka na dzień po raporcie (`earnings_guard.py`)
-- **Strażnik Tezy (Sell-Side Monitor):** monitoring posiadanych pozycji z `watchlist.json` i `paper_portfolio.json` pod kątem złamanej tezy (`thesis_monitor.py` + `6_sell_monitor.md`)
-- **Wirtualny portfel + Miesięczne samouczenie:** rozliczanie Alphy 30/90/180d vs `WIG.WA` i `^GSPC` (`paper_portfolio.py` + `5_auditor.md` + `lessons_learned.md`)
-- **Wysyłka HTML:** pełne raporty z nagłówkiem reżimu i alerty **`🚨 ZŁAMANA TEZA`** przez **wtyczkę Gmail** (`send_gmail.py`)
+Produkcyjny system **7 agentów + silnik ilościowy + warstwa niezawodności** dla rynków GPW oraz NYSE/Nasdaq:
+- **Jedna baza stanu SQLite (`db.py` + `data/komitet.db`, tryb WAL):** 8 tabel (`market_regimes`, `candidates`, `post_earnings_queue`, `decisions_history`, `paper_portfolio`, `thesis_reviews`, `price_cache`, `system_runs`) + czytelny CLI `db.py --dump-today`. `watchlist.json` pozostaje ręcznie edytowalnym plikiem konfiguracyjnym.
+- **Scenralizowana warstwa danych (`data_provider.py`):** jednolity interfejs (`get_ohlcv`, `get_latest_price`, `get_fundamentals`, `get_macro`); dla GPW najpierw CSV **Stooq** (`MUR.WA` → `mur`, `WIG.WA` → `wig`) z automatycznym fallbackiem do `yfinance`, dla NYSE/makro `yfinance`, oraz dzienny cache w `price_cache` (`--no-cache` wymusza odświeżenie).
+- **Walidator Pydantic v2 + Fact-Checker (`schemas.py` + `decision_engine.py`):** ścisłe modele `VetoChecks`, `Scenario`, `JudgeInput`, `DecisionOutput` (suma prawdopodobieństw = `1.0`, `bear < 0`, `bull > base > bear`, spójność waluty `PLN`/`USD`). Jeśli waluta jest błędna albo `reported_price` odbiega o `> 5%` od rynku, `decision_engine.py` przerywa z **kodem wyjścia `2`** i wymusza korektę w `agents/4_judge.md`.
+- **Detektor Reżimu Rynkowego (`regime_detector.py`):** `RISK_ON` / `NEUTRAL` / `RISK_OFF` osobno dla USA i GPW z dynamicznymi progami EV/Asymetrii/Kelly'ego i twardą blokadą `REGIME_BLOCK_GROWTH` w `RISK_OFF`.
+- **Tarcza przed wynikami (`earnings_guard.py`) + Strażnik Tezy (`thesis_monitor.py`) + Paper Portfolio (`paper_portfolio.py` + `5_auditor.md`)**.
+- **Monitoring awarii i Dead Man's Switch (`monitor.py`):** wrapper `--run` i dekorator `@track_run` logujące przebiegi w `system_runs`, natychmiastowy alert Gmail **`[BŁĄD SYSTEMU] <skrypt>`** (nazwa błędu + ostatnie 5 linii tracebacku) oraz piątkowy raport zdrowia `--health-report` (max 5 linijek).
 
 ## Architektura projektu
 
 ```text
 gpw-nyse-komitet/
-├── .env.example                      # Opcjonalne nadpisania (GMAIL_TO, prefiks tematu)
-├── watchlist.json                    # Portfel / obserwowani (obsługuje `thesis` + `invalidation_triggers`)
-├── regime_detector.py                # Krok 0: detektor reżimu USA/GPW (SMA200, VIX, US10Y) -> data/market_regime.json
-├── decision_engine.py                # Silnik decyzyjny: dynamiczne progi EV/Asymetrii, ułamkowy Kelly, Macierz Veto
-├── macro_context.py                  # Agent 0: stopy, waluty, surowce, VIX -> data/macro_context.json
-├── screener.py                       # Agent 1: skaner GPW + NYSE/Nasdaq + kolejka po wynikach
+├── watchlist.json                    # Ręcznie edytowalny portfel / obserwowani (z polami thesis/triggers)
+├── db.py                             # Warstwa SQLite WAL (`data/komitet.db`) + CLI `--dump-today` / `--checkpoint`
+├── migrate_json_to_sqlite.py         # Jednorazowa migracja starych data/*.json -> komitet.db + backup w archive_json/
+├── data_provider.py                  # Jednolita warstwa danych: Stooq (GPW) + yfinance + dzienny SQLite price_cache
+├── schemas.py                        # Modele Pydantic v2: VetoChecks, Scenario, JudgeInput, DecisionOutput
+├── monitor.py                        # Wrapper `--run`, dekorator `@track_run`, alerty `[BŁĄD SYSTEMU]`, `--health-report`
+├── regime_detector.py                # Krok 0: detektor reżimu USA/GPW (SMA200, VIX, US10Y) -> `market_regimes`
+├── decision_engine.py                # Silnik decyzyjny: Fact-Checker (exit 2), dynamiczne progi EV/Kelly, Macierz Veto
+├── macro_context.py                  # Agent 0: stopy, waluty, surowce, VIX -> `price_cache:macro_snapshot`
+├── screener.py                       # Agent 1: skaner GPW + NYSE/Nasdaq + kolejka po wynikach -> `candidates`
 ├── enrichment.py                     # Smart Money, Peers, Rewizje EPS, Forensic Check, Earnings Guard
-├── earnings_guard.py                 # Tarcza przed wynikami (<5 dni roboczych) + data/post_earnings_queue.json
-├── thesis_monitor.py                 # Strażnik Tezy (3Q spadek marż, skok długu, cięcie dywidendy, świeże raporty)
-├── history_manager.py                # Pamięć historyczna wszystkich ocen (data/history.json)
-├── paper_portfolio.py                # Wirtualny portfel (--add / --evaluate / --mark-audited)
-├── send_gmail.py                     # Wysyłka raportów HTML przez wtyczkę Gmail (`gmail` CLI)
-├── config/
-│   ├── exclusions.json               # Twarde wykluczenia: Chiny/HK/VIE/ADR + wczesny biotech
-│   └── universe_seed.json            # Uniwersum spółek GPW (WIG20/mWIG40/sWIG80) + USA
+├── earnings_guard.py                 # Tarcza przed wynikami (<5 dni roboczych) -> `post_earnings_queue`
+├── thesis_monitor.py                 # Strażnik Tezy (3Q spadek marż, skok długu, cięcie dywidendy) -> `thesis_reviews`
+├── history_manager.py                # Pamięć historyczna ocen -> `decisions_history`
+├── paper_portfolio.py                # Wirtualny portfel 30/90/180d -> `paper_portfolio`
+├── send_gmail.py                     # Raporty HTML i alerty awarii/zdrowia przez wtyczkę Gmail (`gmail` CLI)
 ├── data/
-│   ├── market_regime.json            # Aktualny reżim USA i GPW + dynamiczne parametry decyzyjne
-│   ├── macro_context.json            # Dane makro dla Agenta 0
-│   ├── thesis_monitor.json           # Diagnostyka Strażnika Tezy dla posiadanych pozycji
-│   ├── candidates.json               # Wyjście Agenta 1 (max 3–5 wzbogaconych spółek lub [])
-│   ├── post_earnings_queue.json      # Kolejka spółek wstrzymanych przed wynikami na dzień po raporcie
-│   ├── screener_audit.json           # Audyt skanowania
-│   ├── history.json                  # Pamięć historyczna wszystkich ocen komitetu
-│   ├── paper_portfolio.json          # Wirtualny portfel rekomendacji >= 7.5/10 vs WIG.WA / ^GSPC
-│   └── audit_due.json                # Pozycje gotowe do miesięcznego audytu (30/90/180 dni)
-├── agents/
-│   ├── 0_macro.md                    # Agent-Makro: 5-punktowy kontekst stóp/walut/surowców
-│   ├── 1_screener.md                 # Agent-Screener: Value/Growth + filtry bonusowe + Earnings Guard
-│   ├── 2_bull.md                     # Agent-Byk: teza KUP + Peers + Rewizje EPS + Smart Money
-│   ├── 3_bear.md                     # Agent-Sceptyk: 4-punktowy Forensic Check + Smart Money
-│   ├── 4_judge.md                    # Agent-Decydent: reżim + decision_engine + lessons_learned + Earnings Guard
-│   ├── 5_auditor.md                  # Agent-Audytor: rozliczenia 30/90/180d, post-mortem, aktualizacja lekcji
-│   ├── 6_sell_monitor.md             # Agent-Strażnik Tezy: monitoring wyjścia (ZŁAMANA TEZA)
-│   └── lessons_learned.md            # Pamięć samouczenia (max 15 aktywnych reguł)
+│   ├── komitet.db                    # Jedyna baza stanu SQLite (WAL)
+│   └── archive_json/                 # Kopia zapasowa zmigrowanych plików JSON
+├── agents/                           # 7 plików ról + lessons_learned.md (max 15 aktywnych zasad)
 ├── prompts/
-│   ├── committee_automation.md       # Harmonogram dzienny (Pn–Pt 07:30 Europe/Warsaw)
-│   └── monthly_audit_automation.md   # Harmonogram miesięczny (1. dnia miesiąca 10:00 Europe/Warsaw)
+│   ├── committee_automation.md       # Pn–Pt 07:30 Europe/Warsaw
+│   ├── monthly_audit_automation.md   # 1. dnia miesiąca 10:00 Europe/Warsaw
+│   └── weekly_health_automation.md   # Piątek 18:00 Europe/Warsaw (Dead Man's Switch)
 ├── tests/
-│   └── test_committee.py             # Testy jednostkowe
-└── raporty/
-    ├── RRRR-MM-DD.md                 # Archiwum debat dziennych
-    └── audyt-RRRR-MM.md              # Miesięczne raporty skuteczności i Alphy
+│   ├── test_core.py                  # Testy v6: SQLite/migracja, Stooq+cache, Pydantic+Fact-Checker, monitor+alerty
+│   └── test_committee.py             # Testy domenowe komitetu
+└── raporty/                          # Pełne archiwum debat dziennych i audytów miesięcznych
 ```
 
 ## Najważniejsze komendy
 
 ```bash
-# Testy jednostkowe
+# Testy jednostkowe (cały zestaw)
 .venv/bin/pytest -v
 
-# 0. Detektor Reżimu Rynkowego + Silnik Decyzyjny
-.venv/bin/python regime_detector.py
+# Podgląd stanu z SQLite dla agentów (i checkpoint przed commitem)
+.venv/bin/python db.py --dump-today
+.venv/bin/python db.py --stats
+.venv/bin/python db.py --checkpoint
+
+# Uruchamianie skryptów pod nadzorem monitor.py (log do system_runs + alert na Gmail przy błędzie)
+.venv/bin/python monitor.py --run regime_detector.py
+.venv/bin/python monitor.py --run screener.py -- --no-cache
+.venv/bin/python monitor.py --run thesis_monitor.py
+
+# Silnik decyzyjny z walidacją Pydantic v2 i Fact-Checkerem (kod wyjścia 2 przy halucynacji ceny/waluty)
 .venv/bin/python decision_engine.py --ticker MU --market NASDAQ --type Growth \
-  --bull-upside 45 --base-upside 22 --bear-downside -14
+  --currency USD --reported-price 760.19 --bull-upside 45 --base-upside 22 --bear-downside -14
 
-# 1. Strażnik Tezy (Sell-Side Monitor) — zapis własnej tezy na spółce z watchlist.json + skan
-.venv/bin/python thesis_monitor.py --set-thesis NVDA \
-  --thesis "Dominacja w infrastrukturze AI i marża brutto >70% przy wzroście przychodów >30% r/r." \
-  --triggers "marża brutto <68%; spadek marży 3 kwartały z rzędu; nagły spadek zamówień hyperscalerów"
-.venv/bin/python thesis_monitor.py
-
-# 2. Tarcza przed wynikami (Earnings Guard)
-.venv/bin/python earnings_guard.py --check NVDA
-.venv/bin/python earnings_guard.py --due
-
-# 3. Kontekst makro + Skaner + Wirtualny portfel
-.venv/bin/python macro_context.py
-.venv/bin/python screener.py
-.venv/bin/python paper_portfolio.py --evaluate
-
-# 4. Wysyłka raportu przez wtyczkę Gmail
-.venv/bin/python send_gmail.py raporty/2026-12-27.md --dry-run
+# Tygodniowy Dead Man's Switch (piątek 18:00)
+.venv/bin/python monitor.py --health-report --dry-run
 ```
 
 ## Harmonogramy `/automation` w Google Antigravity
 
-Skonfiguruj dwa zadania w zakładce **Automations**:
+Skonfiguruj trzy zadania w zakładce **Automations**:
 1. **Dzienny komitet + Reżim + Strażnik Tezy** (`CRON_TZ=Europe/Warsaw 30 7 * * 1-5`): [`prompts/committee_automation.md`](prompts/committee_automation.md)
 2. **Miesięczny audyt i samouczenie** (`CRON_TZ=Europe/Warsaw 0 10 1 * *`): [`prompts/monthly_audit_automation.md`](prompts/monthly_audit_automation.md)
+3. **Tygodniowy raport zdrowia (Dead Man's Switch)** (`CRON_TZ=Europe/Warsaw 0 18 * * 5`): [`prompts/weekly_health_automation.md`](prompts/weekly_health_automation.md)

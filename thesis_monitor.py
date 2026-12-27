@@ -226,12 +226,15 @@ def fetch_recent_material_news(ticker: str, name: str, market: str, max_items: i
 
 def load_monitored_positions(
     watchlist_path: Path = DEFAULT_WATCHLIST_PATH,
-    portfolio_path: Path = DEFAULT_PORTFOLIO_PATH,
+    portfolio_path: Path | None = None,
+    db_path: Path | str | None = None,
 ) -> list[dict[str, Any]]:
-    """Collect positions with an explicit thesis from watchlist.json and active paper_portfolio.json."""
+    """Collect positions with an explicit thesis from watchlist.json and active SQLite `paper_portfolio`."""
+    import db as komitet_db
+
     by_ticker: dict[str, dict[str, Any]] = {}
 
-    # 1. Watchlist entries that define a thesis or held=true
+    # 1. Watchlist entries that define a thesis or held=true (human-editable config!)
     if watchlist_path.exists():
         wl = json.loads(watchlist_path.read_text(encoding="utf-8"))
         for market_key, m_label in (("gpw", "GPW"), ("usa", "USA")):
@@ -252,31 +255,36 @@ def load_monitored_positions(
                     "entry_date": item.get("entry_date"),
                 }
 
-    # 2. Active positions in paper_portfolio.json
-    if portfolio_path.exists():
-        pf = json.loads(portfolio_path.read_text(encoding="utf-8"))
-        if isinstance(pf, list):
-            for pos in pf:
-                if pos.get("status") == "closed":
-                    continue
-                t = str(pos["ticker"]).upper()
-                m_label = "GPW" if str(pos.get("rynek", "")).upper() == "GPW" or t.endswith(".WA") else "USA"
-                if t in by_ticker:
-                    by_ticker[t]["source"] = "watchlist+paper_portfolio"
-                    if not by_ticker[t].get("entry_price"):
-                        by_ticker[t]["entry_price"] = pos.get("cena_wejscia")
-                        by_ticker[t]["entry_date"] = pos.get("data_wejscia")
-                else:
-                    by_ticker[t] = {
-                        "ticker": t,
-                        "name": t,
-                        "market": m_label,
-                        "source": "paper_portfolio",
-                        "thesis": pos.get("teza_skrot") or "",
-                        "invalidation_triggers": [pos["glowne_ryzyko"]] if pos.get("glowne_ryzyko") else [],
-                        "entry_price": pos.get("cena_wejscia"),
-                        "entry_date": pos.get("data_wejscia"),
-                    }
+    # 2. Active positions in SQLite `paper_portfolio` (or optional JSON override in unit tests)
+    pf: list[dict[str, Any]] = []
+    if portfolio_path is not None and str(portfolio_path).endswith(".json") and portfolio_path.exists():
+        raw_pf = json.loads(portfolio_path.read_text(encoding="utf-8"))
+        if isinstance(raw_pf, list):
+            pf = raw_pf
+    else:
+        pf = komitet_db.list_portfolio_positions(include_closed=False, db_path=db_path)
+
+    for pos in pf:
+        if pos.get("status") == "closed":
+            continue
+        t = str(pos["ticker"]).upper()
+        m_label = "GPW" if str(pos.get("rynek", "")).upper() == "GPW" or t.endswith(".WA") else "USA"
+        if t in by_ticker:
+            by_ticker[t]["source"] = "watchlist+paper_portfolio"
+            if not by_ticker[t].get("entry_price"):
+                by_ticker[t]["entry_price"] = pos.get("cena_wejscia")
+                by_ticker[t]["entry_date"] = pos.get("data_wejscia")
+        else:
+            by_ticker[t] = {
+                "ticker": t,
+                "name": t,
+                "market": m_label,
+                "source": "paper_portfolio",
+                "thesis": pos.get("teza_skrot") or "",
+                "invalidation_triggers": [pos["glowne_ryzyko"]] if pos.get("glowne_ryzyko") else [],
+                "entry_price": pos.get("cena_wejscia"),
+                "entry_date": pos.get("data_wejscia"),
+            }
 
     return list(by_ticker.values())
 
@@ -284,27 +292,23 @@ def load_monitored_positions(
 def evaluate_monitored_position(
     pos: dict[str, Any],
     today: date | None = None,
+    use_cache: bool = True,
+    db_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """Run quantitative thesis-health checks and collect recent filings/news for one stock."""
+    import data_provider
+
     ref_day = today or datetime.now(timezone.utc).astimezone(WARSAW_TZ).date()
     ticker = pos["ticker"]
     tk = yf.Ticker(ticker)
-    info: dict[str, Any] = {}
-    for attempt in range(3):
-        try:
-            info = tk.info or {}
-            if info:
-                break
-        except Exception as exc:
-            logger.warning("Błąd pobierania info Yahoo dla %s (próba %d/3): %s", ticker, attempt + 1, exc)
-            if attempt < 2:
-                time.sleep(1.5)
+    info = data_provider.get_fundamentals(ticker, use_cache=use_cache, db_path=db_path)
 
     name = pos.get("name")
     if not name or name == ticker:
         name = info.get("shortName") or info.get("longName") or ticker
 
-    price_raw = info.get("regularMarketPrice") or info.get("currentPrice")
+    latest_p = data_provider.get_latest_price(ticker, use_cache=use_cache, db_path=db_path)
+    price_raw = (latest_p or {}).get("price") or info.get("regularMarketPrice") or info.get("currentPrice")
     curr_price = round(float(price_raw), 2) if price_raw is not None else None
     entry_price = _safe_float(pos.get("entry_price"))
     pnl_pct = (
@@ -413,18 +417,23 @@ def set_watchlist_thesis(
 
 def run_monitor(
     watchlist_path: Path = DEFAULT_WATCHLIST_PATH,
-    portfolio_path: Path = DEFAULT_PORTFOLIO_PATH,
-    output_path: Path = DEFAULT_OUTPUT_PATH,
+    portfolio_path: Path | None = None,
+    output_path: Path | None = None,
+    db_path: Path | str | None = None,
+    use_cache: bool = True,
 ) -> dict[str, Any]:
+    import db as komitet_db
+
     now_utc = datetime.now(timezone.utc)
     now_pl = now_utc.astimezone(WARSAW_TZ)
+    today_iso = now_pl.strftime("%Y-%m-%d")
 
-    positions = load_monitored_positions(watchlist_path=watchlist_path, portfolio_path=portfolio_path)
-    logger.info("Strażnik Tezy: monitoruję %d pozycji (watchlist z tezą + aktywny paper_portfolio)...", len(positions))
+    positions = load_monitored_positions(watchlist_path=watchlist_path, portfolio_path=portfolio_path, db_path=db_path)
+    logger.info("Strażnik Tezy: monitoruję %d pozycji (watchlist z tezą + aktywny SQLite paper_portfolio)...", len(positions))
 
     results: list[dict[str, Any]] = []
     for pos in positions:
-        results.append(evaluate_monitored_position(pos, today=now_pl.date()))
+        results.append(evaluate_monitored_position(pos, today=now_pl.date(), use_cache=use_cache, db_path=db_path))
 
     broken_count = sum(1 for r in results if r["status"] == "BROKEN_THESIS_CANDIDATE")
     new_rep_count = sum(1 for r in results if r["status"] == "CHECK_NEW_REPORT")
@@ -437,14 +446,18 @@ def run_monitor(
         "fresh_earnings_checks": new_rep_count,
         "positions": results,
     }
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    komitet_db.save_thesis_reviews(results, review_date=today_iso, db_path=db_path)
+    if output_path is not None:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
     logger.info(
-        "[OK] Zapisano %s | Monitorowane: %d | Alarmy złamanej tezy: %d | Świeże raporty (14d): %d",
-        output_path,
+        "[OK] Zapisano przeglądy do SQLite (`thesis_reviews`) | Monitorowane: %d | Alarmy złamanej tezy: %d | Świeże raporty (14d): %d | PROCESSED_COUNT=%d",
         len(results),
         broken_count,
         new_rep_count,
+        len(results),
     )
     for r in results:
         logger.info("  * %-8s | %-23s | Red flags: %s", r["ticker"], r["status"], r["red_flags"] or "brak")
@@ -452,13 +465,14 @@ def run_monitor(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Sell-Side Monitor (Strażnik Tezy).")
+    parser = argparse.ArgumentParser(description="Sell-Side Monitor (Strażnik Tezy -> SQLite).")
     parser.add_argument("--set-thesis", metavar="TICKER", help="Save a 1-2 sentence thesis on a watchlist.json ticker.")
     parser.add_argument("--thesis", help="Thesis text (used with --set-thesis).")
     parser.add_argument("--triggers", help="Semicolon-separated invalidation triggers (used with --set-thesis).")
     parser.add_argument("--watchlist", type=Path, default=DEFAULT_WATCHLIST_PATH)
-    parser.add_argument("--portfolio", type=Path, default=DEFAULT_PORTFOLIO_PATH)
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT_PATH)
+    parser.add_argument("--db", type=Path, default=None, help="Override path to komitet.db.")
+    parser.add_argument("--no-cache", action="store_true", help="Bypass daily SQLite price_cache.")
+    parser.add_argument("--output", type=Path, default=None, help="Optional JSON export path.")
     args = parser.parse_args()
 
     if args.set_thesis:
@@ -473,7 +487,12 @@ def main() -> None:
             sys.exit(1)
         return
 
-    run_monitor(watchlist_path=args.watchlist, portfolio_path=args.portfolio, output_path=args.output)
+    run_monitor(
+        watchlist_path=args.watchlist,
+        output_path=args.output,
+        db_path=args.db,
+        use_cache=not args.no_cache,
+    )
 
 
 if __name__ == "__main__":

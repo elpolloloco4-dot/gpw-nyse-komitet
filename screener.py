@@ -37,6 +37,8 @@ import pandas as pd
 import yfinance as yf
 from yfinance import EquityQuery
 
+import data_provider
+import db
 import earnings_guard
 import enrichment
 import history_manager
@@ -289,22 +291,20 @@ def resolve_dividend_yield_pct(info: dict[str, Any], price: float) -> float | No
     return None
 
 
-def fetch_30d_change_pct(tk: yf.Ticker) -> float | None:
-    """Fetch ~30-calendar-day price change (%) for a single pre-qualified ticker."""
+def fetch_30d_change_pct(
+    tk_or_ticker: yf.Ticker | str,
+    use_cache: bool = True,
+    db_path: Path | str | None = None,
+) -> float | None:
+    """Fetch ~30-calendar-day price change (%) via data_provider (Stooq GPW first + SQLite cache)."""
     try:
-        hist = tk.history(period="2mo", auto_adjust=True)
-        if hist is None or hist.empty or "Close" not in hist.columns:
-            return None
-        closes = hist["Close"].dropna()
-        if len(closes) < 5:
-            return None
-        target_ts = closes.index[-1] - pd.Timedelta(days=30)
-        older = closes.loc[closes.index <= target_ts]
-        base_p = float(older.iloc[-1]) if not older.empty else float(closes.iloc[0])
-        if base_p > 0:
-            return round(((float(closes.iloc[-1]) - base_p) / base_p) * 100.0, 2)
+        ticker = tk_or_ticker if isinstance(tk_or_ticker, str) else str(getattr(tk_or_ticker, "ticker", ""))
+        if ticker:
+            ohlcv = data_provider.get_ohlcv(ticker, period_days=60, use_cache=use_cache, db_path=db_path, min_rows=5)
+            if ohlcv and ohlcv.get("change_30d_pct") is not None:
+                return float(ohlcv["change_30d_pct"])
     except Exception:
-        return None
+        pass
     return None
 
 
@@ -519,11 +519,12 @@ def evaluate_ticker(
     index_group: str,
     on_watchlist: bool,
     exclusions: dict[str, Any],
+    use_cache: bool = True,
+    db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Fetch fundamentals for a ticker and evaluate exclusions + Value & Growth paths."""
+    """Fetch fundamentals for a ticker via data_provider and evaluate exclusions + Value & Growth paths."""
     try:
-        tk = yf.Ticker(ticker)
-        info = tk.info or {}
+        info = data_provider.get_fundamentals(ticker, use_cache=use_cache, db_path=db_path)
         price_raw = info.get("regularMarketPrice") or info.get("currentPrice")
         if not info or price_raw is None:
             return {"status": "skip", "reason": "no_price_or_info", "ticker": ticker}
@@ -592,15 +593,20 @@ def evaluate_ticker(
         if market == "GPW" and index_group == "gpw_other_liquid" and avg_turnover < MIN_GPW_NONINDEX_TURNOVER_PLN:
             return {"status": "fail", "reason": "low_gpw_liquidity", "ticker": ticker, "snapshot": snapshot}
 
-        # 4. Pre-check fundamentals BEFORE downloading 2-month price history (huge speedup!)
+        # 4. Pre-check fundamentals BEFORE downloading OHLCV price history (huge speedup!)
         value_pre_ok, _, _ = passes_value_fundamentals(market, info, price)
         gro_res = evaluate_growth_path(info)
 
         if not value_pre_ok and not gro_res:
             return {"status": "fail", "reason": "failed_value_and_growth", "ticker": ticker, "snapshot": snapshot}
 
-        # Only fetch 30-day price history for fundamental qualifiers
-        change_30d_pct = fetch_30d_change_pct(tk)
+        # Fetch OHLCV via data_provider (Stooq-first for GPW + SQLite price_cache)
+        ohlcv = data_provider.get_ohlcv(ticker, period_days=250, use_cache=use_cache, db_path=db_path, min_rows=5)
+        change_30d_pct = float(ohlcv["change_30d_pct"]) if (ohlcv and ohlcv.get("change_30d_pct") is not None) else None
+        if ohlcv and ohlcv.get("latest_close") and market == "GPW" and ohlcv.get("source") == "stooq":
+            price = float(ohlcv["latest_close"])
+            if ohlcv.get("low_52w"):
+                info = {**info, "fiftyTwoWeekLow": ohlcv["low_52w"], "fiftyTwoWeekHigh": ohlcv["high_52w"]}
         val_res = evaluate_value_path(market, info, price, change_30d_pct) if value_pre_ok else None
 
         if not val_res and not gro_res:
@@ -768,13 +774,13 @@ def select_top_candidates(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Agent 1 Screener: GPW + NYSE/Nasdaq Value/Dividend & Growth + Enrichment"
+        description="Agent 1 Screener: GPW + NYSE/Nasdaq Value/Dividend & Growth + Enrichment (SQLite)"
     )
     parser.add_argument(
         "--max-candidates",
         type=int,
         default=5,
-        help="Max candidates saved to data/candidates.json (default: 5)",
+        help="Max candidates saved to SQLite `candidates` (default: 5)",
     )
     parser.add_argument(
         "--workers",
@@ -792,12 +798,31 @@ def main() -> None:
         action="store_true",
         help="Skip Smart Money / Revisions / Forensic enrichment step",
     )
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="Bypass daily SQLite price_cache",
+    )
+    parser.add_argument(
+        "--db",
+        type=Path,
+        default=None,
+        help="Override path to komitet.db",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help="Optional JSON export path for candidates",
+    )
     args = parser.parse_args()
 
+    use_cache = not args.no_cache
     now_utc = datetime.now(timezone.utc)
     now_pl = now_utc.astimezone(WARSAW_TZ)
     today_str = now_pl.strftime("%Y-%m-%d")
 
+    db.init_db(args.db)
     exclusions = load_json(ROOT_DIR / "config" / "exclusions.json")
     universe = load_json(ROOT_DIR / "config" / "universe_seed.json")
 
@@ -823,8 +848,8 @@ def main() -> None:
         for t in universe.get(group_key, []):
             scan_map.setdefault(t.upper(), ("USA", group_key))
 
-    # Inject any tickers from post_earnings_queue.json that are due for re-evaluation today
-    due_rechecks = earnings_guard.get_due_rechecks(as_of_str=today_str)
+    # Inject tickers from SQLite `post_earnings_queue` that are due for re-evaluation today
+    due_rechecks = earnings_guard.get_due_rechecks(as_of_str=today_str, db_path=args.db)
     due_recheck_map: dict[str, dict[str, Any]] = {}
     for item in due_rechecks:
         t = str(item["ticker"]).upper()
@@ -840,12 +865,13 @@ def main() -> None:
 
     all_tickers = list(scan_map.keys())
     logger.info(
-        "Scanning %d tickers (GPW: %d, USA: %d; watchlist: %d; post-earnings due: %d) with %d workers...",
+        "Scanning %d tickers (GPW: %d, USA: %d; watchlist: %d; post-earnings due: %d; cache=%s) with %d workers...",
         len(all_tickers),
         sum(1 for _, (m, _) in scan_map.items() if m == "GPW"),
         sum(1 for _, (m, _) in scan_map.items() if m == "USA"),
         len(watchlist_tickers),
         len(due_recheck_map),
+        use_cache,
         args.workers,
     )
 
@@ -865,6 +891,8 @@ def main() -> None:
                 meta[1],
                 t in watchlist_tickers,
                 exclusions,
+                use_cache,
+                args.db,
             ): t
             for t, meta in scan_map.items()
         }
@@ -902,7 +930,6 @@ def main() -> None:
     # Enrich top shortlist with Smart Money, Peer Comparison, Analyst Revisions, Forensic Check, Earnings Guard & History
     shortlist_size = max(10, args.max_candidates * 2)
     shortlist = select_top_candidates(passed, max_candidates=shortlist_size)
-    # Guarantee any due post-earnings tickers that passed are included in the shortlist
     shortlist_tickers = {c["ticker"] for c in shortlist}
     for c in passed:
         if c.get("from_post_earnings_queue") and c["ticker"] not in shortlist_tickers:
@@ -923,6 +950,7 @@ def main() -> None:
                 cand["ticker"],
                 current_price=cand.get("price"),
                 exclude_date=today_str,
+                db_path=args.db,
             )
             enr = enrichment.enrich_candidate(
                 cand,
@@ -932,7 +960,6 @@ def main() -> None:
             )
             enriched_shortlist.append(apply_enrichment_score_adjustments(enr))
 
-        # Prioritize due post-earnings rechecks in final top_candidates
         due_enriched = [c for c in enriched_shortlist if c.get("from_post_earnings_queue")]
         regular_enriched = [c for c in enriched_shortlist if not c.get("from_post_earnings_queue")]
         slots_left = max(0, args.max_candidates - len(due_enriched))
@@ -943,14 +970,7 @@ def main() -> None:
     else:
         top_candidates = select_top_candidates(passed, max_candidates=args.max_candidates)
 
-    out_dir = ROOT_DIR / "data"
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    # Save exact list format ([] when empty) per agents/1_screener.md
-    candidates_path = out_dir / "candidates.json"
-    candidates_path.write_text(
-        json.dumps(top_candidates, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    db.save_candidates(top_candidates, run_date=today_str, db_path=args.db)
 
     audit_payload = {
         "generated_at_utc": now_utc.isoformat(),
@@ -983,14 +1003,22 @@ def main() -> None:
         "filter_rejection_breakdown": fail_counts,
         "errors": errors,
     }
-    audit_path = out_dir / "screener_audit.json"
-    audit_path.write_text(
-        json.dumps(audit_payload, ensure_ascii=False, indent=2), encoding="utf-8"
+    db.set_cache(
+        ticker="__SCREENER_AUDIT__",
+        cache_type="screener_audit",
+        source="screener",
+        payload=audit_payload,
+        date_str=today_str,
+        db_path=args.db,
     )
+    if args.output is not None:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(top_candidates, ensure_ascii=False, indent=2), encoding="utf-8")
 
     logger.info(
-        "Done! Passed: %d (Value: %d, Growth: %d) -> Selected: %d | "
-        "Peer snapshots: %d | Excluded China/HK/VIE: %d, Early Biotech: %d | Errors: %d",
+        "Done! Przeskanowano %d spółek | Passed: %d (Value: %d, Growth: %d) -> Selected: %d (SQLite `candidates`) | "
+        "Peer snapshots: %d | Excluded China/HK/VIE: %d, Early Biotech: %d | Errors: %d | PROCESSED_COUNT=%d",
+        len(all_tickers),
         len(passed),
         audit_payload["passed_value"],
         audit_payload["passed_growth"],
@@ -999,6 +1027,7 @@ def main() -> None:
         len(excluded_china),
         len(excluded_biotech),
         errors,
+        len(all_tickers),
     )
     for c in top_candidates:
         fc = (c.get("forensic_check") or {}).get("status", "-")

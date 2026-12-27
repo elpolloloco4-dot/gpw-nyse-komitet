@@ -1,6 +1,8 @@
 # ROLA: Agent-Screener (GPW + NYSE/Nasdaq)
-Twoim zadaniem jest codzienne przesianie rynku za pomocą skryptu `screener.py`
-i zapisanie maksymalnie 3–5 najlepszych, wzbogaconych kandydatów do `data/candidates.json`.
+Twoim zadaniem jest codzienne przesianie rynku za pomocą skryptu
+`.venv/bin/python monitor.py --run screener.py` (z warstwą `data_provider.py`: Stooq dla GPW
++ fallback `yfinance` + dzienny cache `price_cache`) i zapisanie maksymalnie 3–5 najlepszych,
+wzbogaconych kandydatów do tabeli `candidates` w bazie `data/komitet.db`.
 
 ## TWARDE WYKLUCZENIA (odrzucaj automatycznie)
 - Wszystkie spółki z siedzibą lub główną działalnością w Chinach i Hongkongu
@@ -35,10 +37,10 @@ Dla czołowych kandydatów `screener.py` automatycznie dołącza i uwzględnia w
   rozwodnienie/SBC, dług krótkoterminowy <12m).
 - **Tarcza przed wynikami (`earnings_guard`):** Data najbliższego raportu kwartalnego (`yfinance`)
   i liczba dni roboczych do publikacji (`guard_triggered: true`, jeśli `< 5` dni roboczych)
-  oraz automatyczne priorytetowe wczytanie spółek wracających z kolejki `data/post_earnings_queue.json`.
-- **Pamięć historyczna:** Poprzednie oceny z `data/history.json` wraz ze zmianą kursu od ostatniej debaty.
+  oraz automatyczne priorytetowe wczytanie spółek wracających z tabeli `post_earnings_queue` w `data/komitet.db`.
+- **Pamięć historyczna:** Poprzednie oceny z tabeli `decisions_history` w `data/komitet.db` wraz ze zmianą kursu od ostatniej debaty.
 
 ## FORMAT WYJŚCIA
-Zapisz w `data/candidates.json` listę 3–5 spółek z pełnymi wskaźnikami bazowymi oraz sekcjami
-`smart_money`, `peer_comparison`, `analyst_revisions`, `forensic_check`, `earnings_guard` i `committee_history`.
-Jeśli żadna spółka nie spełnia kryteriów, zapisz pustą listę `[]`.
+Zapisz wyniki w tabeli `candidates` bazy `data/komitet.db` (pełny podgląd dla agentów:
+`.venv/bin/python db.py --dump-today --section candidates --format json`). Jeśli żadna spółka
+nie spełnia kryteriów, tabela dla bieżącej daty pozostaje pusta (`0` wierszy).

@@ -326,7 +326,7 @@ def test_send_gmail_subject_html_and_cli_invocation() -> None:
 def test_paper_portfolio_add_and_14d_duplicate_guard(tmp_path: Path) -> None:
     pf_path = tmp_path / "paper_portfolio.json"
 
-    def fake_price(sym: str) -> tuple[float | None, str | None]:
+    def fake_price(sym: str, **_kw: object) -> tuple[float | None, str | None]:
         prices = {
             "ALR.WA": (124.0, "PLN"),
             "WIG.WA": (157630.48, "PLN"),
@@ -396,7 +396,7 @@ def test_paper_portfolio_evaluate_milestones_alpha_and_mark_audited(tmp_path: Pa
     paper_portfolio.save_json_list(initial, pf_path)
 
     # Day 29 -> nothing due yet
-    with patch("paper_portfolio.fetch_current_price", side_effect=lambda s: (92.0, "USD") if s == "TEST" else (5100.0, "USD")):
+    with patch("paper_portfolio.fetch_current_price", side_effect=lambda s, **_kw: (92.0, "USD") if s == "TEST" else (5100.0, "USD")):
         due_29 = paper_portfolio.evaluate_portfolio(as_of_str="2026-10-30", portfolio_path=pf_path, audit_due_path=due_path)
         assert due_29 == []
 
@@ -416,7 +416,7 @@ def test_paper_portfolio_evaluate_milestones_alpha_and_mark_audited(tmp_path: Pa
     assert paper_portfolio.load_json_list(due_path) == []
 
     # Day 95 -> 90d due; stock rebounds to 120 (+20%), bench 5500 (+10%) -> Alpha +10.0 p.p.
-    with patch("paper_portfolio.fetch_current_price", side_effect=lambda s: (120.0, "USD") if s == "TEST" else (5500.0, "USD")):
+    with patch("paper_portfolio.fetch_current_price", side_effect=lambda s, **_kw: (120.0, "USD") if s == "TEST" else (5500.0, "USD")):
         due_95 = paper_portfolio.evaluate_portfolio(as_of_str="2027-01-04", portfolio_path=pf_path, audit_due_path=due_path)
         assert len(due_95) == 1
         assert due_95[0]["milestone"] == "90d"
@@ -427,7 +427,7 @@ def test_paper_portfolio_evaluate_milestones_alpha_and_mark_audited(tmp_path: Pa
     assert paper_portfolio.load_json_list(pf_path)[0]["status"] == "audited_90d"
 
     # Day 185 -> 180d due -> mark closed
-    with patch("paper_portfolio.fetch_current_price", side_effect=lambda s: (125.0, "USD") if s == "TEST" else (5600.0, "USD")):
+    with patch("paper_portfolio.fetch_current_price", side_effect=lambda s, **_kw: (125.0, "USD") if s == "TEST" else (5600.0, "USD")):
         due_185 = paper_portfolio.evaluate_portfolio(as_of_str="2027-04-04", portfolio_path=pf_path, audit_due_path=due_path)
         assert len(due_185) == 1
         assert due_185[0]["milestone"] == "180d"
@@ -591,13 +591,15 @@ def test_decision_engine_three_regimes_growth_and_value(tmp_path: Path) -> None:
             encoding="utf-8",
         )
 
+    db_p = tmp_path / "test_dec.db"
+
     # Same Growth stock (MU): bull=+42%, base=+18%, bear=-14% -> EV=+16.0%, Asymmetry=1.86
     # RISK_ON (EV>=12%, Asym>=1.8): APPROVED (cap 5.0%)
     write_regime("RISK_ON", "NEUTRAL")
     r_on = decision_engine.evaluate_decision(
         ticker="MU", market="NASDAQ", stock_type="Growth",
         bull_upside_pct=42, base_upside_pct=18, bear_downside_pct=-14,
-        regime_file=regime_file,
+        regime_file=regime_file, db_path=db_p, skip_fact_check=True,
     )
     assert r_on["active_regime"] == "RISK_ON"
     assert r_on["status"] == "APPROVED"
@@ -608,7 +610,7 @@ def test_decision_engine_three_regimes_growth_and_value(tmp_path: Path) -> None:
     r_neu = decision_engine.evaluate_decision(
         ticker="MU", market="NASDAQ", stock_type="Growth",
         bull_upside_pct=42, base_upside_pct=18, bear_downside_pct=-14,
-        regime_file=regime_file,
+        regime_file=regime_file, db_path=db_p, skip_fact_check=True,
     )
     assert r_neu["active_regime"] == "NEUTRAL"
     assert r_neu["status"] == "REJECTED_THRESHOLDS"
@@ -619,7 +621,7 @@ def test_decision_engine_three_regimes_growth_and_value(tmp_path: Path) -> None:
     r_off_growth = decision_engine.evaluate_decision(
         ticker="MU", market="NASDAQ", stock_type="Growth",
         bull_upside_pct=80, base_upside_pct=40, bear_downside_pct=-12,
-        regime_file=regime_file,
+        regime_file=regime_file, db_path=db_p, skip_fact_check=True,
     )
     assert r_off_growth["active_regime"] == "RISK_OFF"
     assert r_off_growth["status"] == "REGIME_BLOCK_GROWTH"
@@ -629,7 +631,7 @@ def test_decision_engine_three_regimes_growth_and_value(tmp_path: Path) -> None:
     r_off_val = decision_engine.evaluate_decision(
         ticker="ALR.WA", market="GPW", stock_type="Value",
         bull_upside_pct=45, base_upside_pct=25, bear_downside_pct=-12,
-        regime_file=regime_file,
+        regime_file=regime_file, db_path=db_p, skip_fact_check=True,
     )
     assert r_off_val["regime_market_bucket"] == "GPW"
     assert r_off_val["active_regime"] == "RISK_OFF"
@@ -642,18 +644,18 @@ def test_decision_engine_three_regimes_growth_and_value(tmp_path: Path) -> None:
     r_veto = decision_engine.evaluate_decision(
         ticker="ALR.WA", market="GPW", stock_type="Value",
         bull_upside_pct=45, base_upside_pct=25, bear_downside_pct=-12,
-        regime_file=regime_file,
+        regime_file=regime_file, db_path=db_p, skip_fact_check=True,
         veto_flags=["Dywidenda wypłacana z długu (FCF Payout > 150%)"],
     )
     assert r_veto["status"] == "VETO_REJECTED"
     assert r_veto["sizing"]["recommended_position_pct"] == 0.0
 
 
-def test_decision_engine_stdout_and_gmail_regime_badges() -> None:
+def test_decision_engine_stdout_and_gmail_regime_badges(tmp_path: Path) -> None:
     res = decision_engine.evaluate_decision(
         ticker="PKO.WA", market="GPW", stock_type="Value",
         bull_upside_pct=35, base_upside_pct=18, bear_downside_pct=-10,
-        override_regime="NEUTRAL",
+        override_regime="NEUTRAL", db_path=tmp_path / "test_out.db", skip_fact_check=True,
     )
     out = decision_engine.format_stdout_summary(res)
     assert "NEUTRAL" in out

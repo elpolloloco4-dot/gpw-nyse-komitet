@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
-"""Market Regime Detector (GPW + USA) using yfinance 250+ session history.
+"""Market Regime Detector (GPW + USA) using data_provider.py & SQLite (`market_regimes`).
 
-Fetches last ~400 calendar/trading days for:
+Fetches 250+ trading days via `data_provider.get_ohlcv` (with daily `price_cache`):
 - S&P 500 (`^GSPC`) -> close vs SMA200, drawdown from 52w high
-- GPW proxy (`ETFBW20TR.WA` in PLN, fallback `EPOL`; plus optional spot `WIG.WA`) -> close vs SMA200, drawdown from 52w high
+- GPW (`WIG.WA` -> Stooq `wig` first, auto-fallback to `ETFBW20TR.WA`/`EPOL` on yfinance)
 - VIX (`^VIX`) -> current volatility level
 - US 10Y Treasury Yield (`^TNX`) -> current yield & 30-day change in basis points
 
-Classifies each market independently into `RISK_ON`, `NEUTRAL`, or `RISK_OFF`
-and writes `data/market_regime.json` with exact decision thresholds for `decision_engine.py`.
+Classifies USA and GPW independently (`RISK_ON` / `NEUTRAL` / `RISK_OFF`) and persists
+the result into SQLite table `market_regimes` (`data/komitet.db`).
 
 CLI usage:
-    python regime_detector.py
-    python regime_detector.py --output data/market_regime.json
+    python regime_detector.py [--no-cache] [--db data/komitet.db] [--json]
 """
 
 from __future__ import annotations
@@ -21,22 +20,20 @@ import argparse
 import json
 import logging
 import sys
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-import yfinance as yf
+
+import data_provider
+import db
 
 ROOT_DIR = Path(__file__).resolve().parent
 WARSAW_TZ = ZoneInfo("Europe/Warsaw")
-DEFAULT_OUTPUT_PATH = ROOT_DIR / "data" / "market_regime.json"
 
-GPW_PRIMARY_TICKER = "ETFBW20TR.WA"
-GPW_FALLBACK_TICKER = "EPOL"
-GPW_SPOT_TICKER = "WIG.WA"
+GPW_INDEX_TICKER = "WIG.WA"
 
 REGIME_PARAMS: dict[str, dict[str, Any]] = {
     "RISK_ON": {
@@ -78,47 +75,7 @@ logging.basicConfig(
 logger = logging.getLogger("regime_detector")
 
 
-def fetch_close_series(ticker: str, period: str = "400d", retries: int = 3) -> pd.Series | None:
-    """Fetch daily closing prices from yfinance with retry on transient DNS/network errors."""
-    for attempt in range(retries):
-        try:
-            hist = yf.Ticker(ticker).history(period=period, auto_adjust=True)
-            if hist is not None and not hist.empty and "Close" in hist.columns:
-                closes = hist["Close"].dropna()
-                if not closes.empty:
-                    return closes
-        except Exception as exc:
-            logger.warning("Błąd pobierania historii %s (próba %d/%d): %s", ticker, attempt + 1, retries, exc)
-        if attempt < retries - 1:
-            time.sleep(1.5)
-    return None
-
-
-def fetch_spot_snapshot(ticker: str) -> dict[str, Any] | None:
-    """Fetch optional spot reference (e.g. WIG.WA where Yahoo returns 1-row spot + 52w high)."""
-    for attempt in range(2):
-        try:
-            tk = yf.Ticker(ticker)
-            info = tk.info or {}
-            price = info.get("regularMarketPrice") or info.get("previousClose")
-            high_52w = info.get("fiftyTwoWeekHigh")
-            if price is not None:
-                p = float(price)
-                dd = round(((p / float(high_52w)) - 1.0) * 100.0, 2) if high_52w else None
-                return {
-                    "ticker": ticker,
-                    "close": round(p, 2),
-                    "high_52w": round(float(high_52w), 2) if high_52w else None,
-                    "drawdown_52w_pct": dd,
-                    "note": "Odczyt punktowy (Yahoo zwraca 1 sesję dla WIG.WA; SMA200 liczone z ETFBW20TR.WA).",
-                }
-        except Exception as exc:
-            logger.debug("Spot fetch %s failed (attempt %d): %s", ticker, attempt + 1, exc)
-            time.sleep(1.0)
-    return None
-
-
-def compute_index_metrics(closes: pd.Series, ticker: str, label: str) -> dict[str, Any]:
+def compute_index_metrics(closes: pd.Series, ticker: str, label: str, source: str = "yfinance") -> dict[str, Any]:
     """Compute SMA200, distance to SMA200, 52-week high drawdown, and 30d change from daily closes."""
     closes = closes.dropna()
     if len(closes) < 200:
@@ -136,7 +93,6 @@ def compute_index_metrics(closes: pd.Series, ticker: str, label: str) -> dict[st
     high_52w = float(window_52w.max())
     drawdown_52w_pct = ((last_val / high_52w) - 1.0) * 100.0
 
-    # 30-calendar-day change (fallback to ~21 trading days if non-DatetimeIndex)
     if isinstance(closes.index, pd.DatetimeIndex):
         target_30d = last_ts - pd.Timedelta(days=30)
         older = closes.loc[closes.index <= target_30d]
@@ -148,6 +104,7 @@ def compute_index_metrics(closes: pd.Series, ticker: str, label: str) -> dict[st
     return {
         "ticker": ticker,
         "label": label,
+        "source": source,
         "date": date_str,
         "sessions_analyzed": int(len(closes)),
         "close": round(last_val, 2),
@@ -209,18 +166,11 @@ def classify_market_regime(
     vix_current: float,
     us10y_change_30d_bps: float,
 ) -> dict[str, Any]:
-    """Classify a market into RISK_ON, NEUTRAL, or RISK_OFF with transparent 0-100 scoring.
-
-    Rules:
-    - RISK_OFF: index below SMA200 AND (VIX > 25 OR drawdown from 52w high <= -10.0%).
-    - RISK_ON:  index above SMA200 AND VIX < 18 AND US10Y 30d change < +40 bps.
-    - NEUTRAL:  mixed signals in all other cases.
-    """
+    """Classify a market into RISK_ON, NEUTRAL, or RISK_OFF with transparent 0-100 scoring."""
     above_sma200 = bool(index_metrics["above_sma200"])
     vs_sma200_pct = float(index_metrics["vs_sma200_pct"])
     dd_52w = float(index_metrics["drawdown_52w_pct"])
 
-    # Transparent 0-100 scoring breakdown
     pts_trend = 40 if above_sma200 else (20 if vs_sma200_pct >= -3.0 else 0)
     pts_drawdown = 20 if dd_52w > -5.0 else (10 if dd_52w > -10.0 else 0)
     pts_vix = 25 if vix_current < 18.0 else (12 if vix_current <= 25.0 else 0)
@@ -228,11 +178,7 @@ def classify_market_regime(
     score = pts_trend + pts_drawdown + pts_vix + pts_rates
 
     reasons: list[str] = []
-    if above_sma200:
-        reasons.append(f"Indeks nad SMA200 ({vs_sma200_pct:+.2f}%)")
-    else:
-        reasons.append(f"Indeks poniżej SMA200 ({vs_sma200_pct:+.2f}%)")
-
+    reasons.append(f"Indeks {'nad' if above_sma200 else 'poniżej'} SMA200 ({vs_sma200_pct:+.2f}%)")
     if dd_52w <= -10.0:
         reasons.append(f"Korekta >10% od 52wH ({dd_52w:.2f}%)")
     else:
@@ -272,7 +218,6 @@ def classify_market_regime(
 
 
 def get_decision_params(regime: str) -> dict[str, Any]:
-    """Return a fresh copy of decision parameters for a given regime name."""
     key = regime.strip().upper()
     if key not in REGIME_PARAMS:
         raise ValueError(f"Nieznany reżim rynkowy: {regime!r}. Dozwolone: {list(REGIME_PARAMS)}")
@@ -286,41 +231,51 @@ def build_report_header(
     us10y_yield_pct: float,
     us10y_change_30d_bps: float,
 ) -> str:
-    """Format the standard one-line regime header for daily reports and Gmail alerts."""
     return (
         f"Reżim GPW: {regime_gpw} | Reżim USA: {regime_us} | "
         f"VIX: {vix_current:.2f} | US10Y: {us10y_yield_pct:.2f}% ({us10y_change_30d_bps:+.1f} pb/30d)"
     )
 
 
-def detect_market_regime(output_path: Path | None = DEFAULT_OUTPUT_PATH) -> dict[str, Any]:
-    """Fetch live yfinance data, classify USA & GPW regimes, and optionally save JSON."""
+def detect_market_regime(
+    db_path: Path | str | None = None,
+    use_cache: bool = True,
+    output_path: Path | None = None,
+) -> dict[str, Any]:
+    """Fetch 250+ session data via data_provider, classify USA & GPW regimes, and store in SQLite."""
     now_utc = datetime.now(timezone.utc)
     now_pl = now_utc.astimezone(WARSAW_TZ)
     today_str = now_pl.strftime("%Y-%m-%d")
 
-    logger.info("Pobieram historię 400 dni dla ^GSPC, GPW (%s), ^VIX, ^TNX...", GPW_PRIMARY_TICKER)
-    sp500_s = fetch_close_series("^GSPC", period="400d")
-    vix_s = fetch_close_series("^VIX", period="400d")
-    tnx_s = fetch_close_series("^TNX", period="400d")
+    logger.info("Pobieram dane reżimowe (^GSPC, %s/Stooq->proxy, ^VIX, ^TNX | cache=%s)...", GPW_INDEX_TICKER, use_cache)
+    sp500_o = data_provider.get_ohlcv("^GSPC", period_days=260, use_cache=use_cache, db_path=db_path, min_rows=200)
+    gpw_o = data_provider.get_ohlcv(GPW_INDEX_TICKER, period_days=260, use_cache=use_cache, db_path=db_path, min_rows=200)
+    vix_o = data_provider.get_ohlcv("^VIX", period_days=260, use_cache=use_cache, db_path=db_path, min_rows=20)
+    tnx_o = data_provider.get_ohlcv("^TNX", period_days=260, use_cache=use_cache, db_path=db_path, min_rows=20)
 
-    gpw_ticker_used = GPW_PRIMARY_TICKER
-    gpw_label = "Beta ETF WIG20TR (proxy GPW w PLN)"
-    gpw_s = fetch_close_series(GPW_PRIMARY_TICKER, period="400d")
-    if gpw_s is None or len(gpw_s) < 200:
-        logger.warning("Brak pełnej historii %s — przełączam na fallback %s.", GPW_PRIMARY_TICKER, GPW_FALLBACK_TICKER)
-        gpw_ticker_used = GPW_FALLBACK_TICKER
-        gpw_label = "iShares MSCI Poland ETF (fallback GPW w USD)"
-        gpw_s = fetch_close_series(GPW_FALLBACK_TICKER, period="400d")
+    if not sp500_o or not gpw_o or not vix_o or not tnx_o:
+        raise RuntimeError("Nie udało się pobrać wymaganych serii z data_provider (^GSPC, GPW, ^VIX, ^TNX).")
 
-    if sp500_s is None or gpw_s is None or vix_s is None or tnx_s is None:
-        raise RuntimeError("Nie udało się pobrać wymaganych serii z yfinance (^GSPC, GPW, ^VIX, ^TNX).")
+    sp500_m = compute_index_metrics(data_provider.to_close_series(sp500_o), "^GSPC", "S&P 500", source=sp500_o["source"])
+    gpw_used_ticker = gpw_o.get("proxy_ticker") or gpw_o["ticker"]
+    gpw_label = (
+        "WIG (Stooq GPW)"
+        if gpw_o["source"] == "stooq"
+        else f"Proxy GPW ({gpw_used_ticker}, fallback yfinance)"
+    )
+    gpw_m = compute_index_metrics(data_provider.to_close_series(gpw_o), gpw_used_ticker, gpw_label, source=gpw_o["source"])
+    vix_m = compute_vix_metrics(data_provider.to_close_series(vix_o), "^VIX")
+    tnx_m = compute_us10y_metrics(data_provider.to_close_series(tnx_o), "^TNX")
 
-    sp500_m = compute_index_metrics(sp500_s, "^GSPC", "S&P 500")
-    gpw_m = compute_index_metrics(gpw_s, gpw_ticker_used, gpw_label)
-    vix_m = compute_vix_metrics(vix_s, "^VIX")
-    tnx_m = compute_us10y_metrics(tnx_s, "^TNX")
-    wig_spot = fetch_spot_snapshot(GPW_SPOT_TICKER)
+    wig_spot = None
+    if gpw_used_ticker != "WIG.WA":
+        spot_p = data_provider.get_latest_price("WIG.WA", use_cache=use_cache, db_path=db_path)
+        if spot_p:
+            wig_spot = {
+                "ticker": "WIG.WA",
+                "close": round(float(spot_p["price"]), 2),
+                "source": spot_p.get("source"),
+            }
 
     us_cls = classify_market_regime(sp500_m, vix_m["current"], tnx_m["change_30d_bps"])
     gpw_cls = classify_market_regime(gpw_m, vix_m["current"], tnx_m["change_30d_bps"])
@@ -345,10 +300,7 @@ def detect_market_regime(output_path: Path | None = DEFAULT_OUTPUT_PATH) -> dict
         "regime_gpw": regime_gpw,
         "global_regime": global_regime,
         "report_header": header,
-        "classification": {
-            "USA": us_cls,
-            "GPW": gpw_cls,
-        },
+        "classification": {"USA": us_cls, "GPW": gpw_cls},
         "metrics": {
             "sp500": sp500_m,
             "gpw": gpw_m,
@@ -362,31 +314,26 @@ def detect_market_regime(output_path: Path | None = DEFAULT_OUTPUT_PATH) -> dict
         },
     }
 
+    db.save_market_regime(payload, db_path=db_path)
+    logger.info("[OK] Zapisano reżim rynkowy do SQLite (`market_regimes`) | PROCESSED_COUNT=2")
+
     if output_path is not None:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        logger.info("[OK] Zapisano reżim rynkowy do %s", output_path)
 
     return payload
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Market Regime Detector (GPW + USA).")
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=DEFAULT_OUTPUT_PATH,
-        help="Ścieżka zapisu pliku market_regime.json (domyślnie data/market_regime.json).",
-    )
-    parser.add_argument(
-        "--json",
-        action="store_true",
-        help="Wypisz pełny JSON na stdout.",
-    )
+    parser = argparse.ArgumentParser(description="Market Regime Detector (GPW + USA -> SQLite).")
+    parser.add_argument("--db", type=Path, default=None, help="Override path to komitet.db.")
+    parser.add_argument("--no-cache", action="store_true", help="Wymuś odświeżenie notowań z pominięciem price_cache.")
+    parser.add_argument("--output", type=Path, default=None, help="Opcjonalny eksport JSON.")
+    parser.add_argument("--json", action="store_true", help="Wypisz pełny JSON na stdout.")
     args = parser.parse_args()
 
     try:
-        payload = detect_market_regime(output_path=args.output)
+        payload = detect_market_regime(db_path=args.db, use_cache=not args.no_cache, output_path=args.output)
     except Exception as exc:
         logger.error("Błąd detekcji reżimu: %s", exc)
         sys.exit(1)
@@ -403,7 +350,7 @@ def main() -> None:
         f"({payload['metrics']['sp500']['vs_sma200_pct']:+.2f}%), 52wDD={payload['metrics']['sp500']['drawdown_52w_pct']:.2f}%"
     )
     print(
-        f"  GPW ({payload['regime_gpw']}, {payload['classification']['GPW']['score']}/100): "
+        f"  GPW ({payload['regime_gpw']}, {payload['classification']['GPW']['score']}/100, src={payload['metrics']['gpw']['source']}): "
         f"{payload['metrics']['gpw']['ticker']}={payload['metrics']['gpw']['close']} vs SMA200={payload['metrics']['gpw']['sma200']} "
         f"({payload['metrics']['gpw']['vs_sma200_pct']:+.2f}%), 52wDD={payload['metrics']['gpw']['drawdown_52w_pct']:.2f}%"
     )

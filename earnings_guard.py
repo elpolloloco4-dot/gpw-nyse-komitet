@@ -204,6 +204,10 @@ def evaluate_earnings_guard(
     }
 
 
+def _is_json_override(queue_path: Path | None) -> bool:
+    return queue_path is not None and str(queue_path).endswith(".json")
+
+
 def defer_ticker(
     ticker: str,
     market: str,
@@ -211,9 +215,12 @@ def defer_ticker(
     earnings_date_str: str,
     reason: str,
     deferred_date_str: str | None = None,
-    queue_path: Path = DEFAULT_QUEUE_PATH,
+    queue_path: Path | None = None,
+    db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Add or update a stock in `data/post_earnings_queue.json` for post-earnings re-check."""
+    """Add or update a stock in SQLite `post_earnings_queue` for post-earnings re-check."""
+    import db as komitet_db
+
     t_up = ticker.strip().upper()
     ed = _parse_iso_date(earnings_date_str)
     recheck = next_business_day(ed)
@@ -227,86 +234,109 @@ def defer_ticker(
         "deferred_at": def_dt.strftime("%Y-%m-%d"),
         "earnings_date": ed.strftime("%Y-%m-%d"),
         "recheck_on": recheck.strftime("%Y-%m-%d"),
+        "recheck_after_date": recheck.strftime("%Y-%m-%d"),
         "reason": reason.strip(),
         "status": "deferred_before_earnings",
         "resolved_at": None,
         "post_earnings_verdict": None,
     }
 
-    queue = load_queue(queue_path)
-    replaced = False
-    for idx, item in enumerate(queue):
-        if (
-            str(item.get("ticker", "")).upper() == t_up
-            and item.get("status") == "deferred_before_earnings"
-        ):
-            queue[idx] = entry
-            replaced = True
-            break
-    if not replaced:
-        queue.append(entry)
+    if _is_json_override(queue_path):
+        assert queue_path is not None
+        queue = load_queue(queue_path)
+        replaced = False
+        for idx, item in enumerate(queue):
+            if str(item.get("ticker", "")).upper() == t_up and item.get("status") == "deferred_before_earnings":
+                queue[idx] = entry
+                replaced = True
+                break
+        if not replaced:
+            queue.append(entry)
+        save_queue(queue, queue_path)
+    else:
+        komitet_db.upsert_post_earnings_queue(entry, db_path=db_path)
 
-    save_queue(queue, queue_path)
     logger.info(
         "[OK] Wstrzymano %s przed wynikami (%s) -> ponowna ocena w kolejce na %s.",
         t_up,
         entry["earnings_date"],
-        entry["recheck_on"],
+        entry["recheck_after_date"],
     )
     return entry
 
 
 def get_due_rechecks(
     as_of_str: str | None = None,
-    queue_path: Path = DEFAULT_QUEUE_PATH,
+    queue_path: Path | None = None,
+    db_path: Path | str | None = None,
 ) -> list[dict[str, Any]]:
-    """Return all deferred stocks ready for post-earnings evaluation (`recheck_on <= as_of`)."""
+    """Return all deferred stocks ready for post-earnings evaluation (`recheck_after_date <= as_of`)."""
+    import db as komitet_db
+
     today_pl = datetime.now(timezone.utc).astimezone(WARSAW_TZ).date()
     ref_day = _parse_iso_date(as_of_str) if as_of_str else today_pl
+    ref_iso = ref_day.strftime("%Y-%m-%d")
 
-    due: list[dict[str, Any]] = []
-    for item in load_queue(queue_path):
-        if item.get("status") != "deferred_before_earnings":
-            continue
-        recheck_raw = item.get("recheck_on")
-        if not recheck_raw:
-            continue
-        try:
-            if _parse_iso_date(str(recheck_raw)) <= ref_day:
-                due.append(item)
-        except ValueError:
-            continue
-    return due
+    if _is_json_override(queue_path):
+        assert queue_path is not None
+        due: list[dict[str, Any]] = []
+        for item in load_queue(queue_path):
+            if item.get("status") != "deferred_before_earnings":
+                continue
+            recheck_raw = item.get("recheck_after_date") or item.get("recheck_on")
+            if not recheck_raw:
+                continue
+            try:
+                if _parse_iso_date(str(recheck_raw)) <= ref_day:
+                    due.append(item)
+            except ValueError:
+                continue
+        return due
+
+    items = komitet_db.get_due_post_earnings(as_of_date=ref_iso, db_path=db_path)
+    for it in items:
+        it.setdefault("recheck_on", it.get("recheck_after_date"))
+    return items
 
 
 def resolve_ticker(
     ticker: str,
     verdict: str = "Evaluated after earnings",
     resolved_date_str: str | None = None,
-    queue_path: Path = DEFAULT_QUEUE_PATH,
+    queue_path: Path | None = None,
+    db_path: Path | str | None = None,
 ) -> bool:
     """Mark a queued post-earnings ticker as resolved after committee re-evaluation."""
+    import db as komitet_db
+
     t_up = ticker.strip().upper()
     today_pl = datetime.now(timezone.utc).astimezone(WARSAW_TZ).date()
     res_dt = _parse_iso_date(resolved_date_str) if resolved_date_str else today_pl
+    res_iso = res_dt.strftime("%Y-%m-%d")
 
-    queue = load_queue(queue_path)
-    changed = False
-    for item in queue:
-        if str(item.get("ticker", "")).upper() == t_up and item.get("status") == "deferred_before_earnings":
-            item["status"] = "rechecked"
-            item["resolved_at"] = res_dt.strftime("%Y-%m-%d")
-            item["post_earnings_verdict"] = verdict
-            changed = True
+    if _is_json_override(queue_path):
+        assert queue_path is not None
+        queue = load_queue(queue_path)
+        changed = False
+        for item in queue:
+            if str(item.get("ticker", "")).upper() == t_up and item.get("status") == "deferred_before_earnings":
+                item["status"] = "rechecked"
+                item["resolved_at"] = res_iso
+                item["post_earnings_verdict"] = verdict
+                changed = True
+        if changed:
+            save_queue(queue, queue_path)
+            logger.info("[OK] Zamknięto kolejkę po wynikach dla %s (%s).", t_up, verdict)
+        return changed
 
+    changed = komitet_db.resolve_post_earnings_ticker(t_up, verdict=verdict, resolved_date=res_iso, db_path=db_path)
     if changed:
-        save_queue(queue, queue_path)
-        logger.info("[OK] Zamknięto kolejkę po wynikach dla %s (%s).", t_up, verdict)
+        logger.info("[OK] Zamknięto kolejkę po wynikach (SQLite) dla %s (%s).", t_up, verdict)
     return changed
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Earnings Guard & post-earnings queue manager.")
+    parser = argparse.ArgumentParser(description="Earnings Guard & post-earnings queue manager (SQLite).")
     parser.add_argument("--check", metavar="TICKER", help="Check live earnings date and guard status for a ticker.")
     parser.add_argument(
         "--defer",
@@ -318,7 +348,8 @@ def main() -> None:
     parser.add_argument("--resolve", metavar="TICKER", help="Mark a deferred ticker as rechecked after earnings.")
     parser.add_argument("--verdict", default="Evaluated after earnings", help="Optional verdict label for --resolve.")
     parser.add_argument("--as-of", help="Override reference date (YYYY-MM-DD) for --check / --due.")
-    parser.add_argument("--file", type=Path, default=DEFAULT_QUEUE_PATH, help="Path to post_earnings_queue.json")
+    parser.add_argument("--db", type=Path, default=None, help="Override path to komitet.db.")
+    parser.add_argument("--no-cache", action="store_true", help="Bypass daily price_cache for --check.")
     args = parser.parse_args()
 
     modes = sum([bool(args.check), bool(args.defer), bool(args.due), bool(args.resolve)])
@@ -326,34 +357,27 @@ def main() -> None:
         parser.error("Wybierz dokładnie jeden tryb: --check, --defer, --due albo --resolve.")
 
     if args.check:
+        import data_provider
+
         t = args.check.strip().upper()
+        info = data_provider.get_fundamentals(t, use_cache=not args.no_cache, db_path=args.db)
         tk = yf.Ticker(t)
-        info: dict[str, Any] = {}
-        for attempt in range(3):
-            try:
-                info = tk.info or {}
-                if info:
-                    break
-            except Exception as exc:
-                logger.warning("Błąd pobierania info Yahoo dla %s (próba %d/3): %s", t, attempt + 1, exc)
-                if attempt < 2:
-                    time.sleep(1.5)
         ref = _parse_iso_date(args.as_of) if args.as_of else None
         res = evaluate_earnings_guard(tk, info=info, today=ref)
         print(json.dumps({"ticker": t, **res}, ensure_ascii=False, indent=2))
 
     elif args.defer:
         t, m, p, ed, r = args.defer
-        defer_ticker(t, m, p, ed, r, queue_path=args.file)
+        defer_ticker(t, m, p, ed, r, db_path=args.db)
 
     elif args.due:
-        items = get_due_rechecks(as_of_str=args.as_of, queue_path=args.file)
+        items = get_due_rechecks(as_of_str=args.as_of, db_path=args.db)
         print(json.dumps(items, ensure_ascii=False, indent=2))
 
     elif args.resolve:
-        ok = resolve_ticker(args.resolve, verdict=args.verdict, queue_path=args.file)
+        ok = resolve_ticker(args.resolve, verdict=args.verdict, db_path=args.db)
         if not ok:
-            print(f"[INFO] Brak oczekującego wpisu dla {args.resolve.upper()} w {args.file}.", file=sys.stderr)
+            print(f"[INFO] Brak oczekującego wpisu dla {args.resolve.upper()} w post_earnings_queue.", file=sys.stderr)
 
 
 if __name__ == "__main__":

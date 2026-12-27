@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Virtual paper-trading portfolio and 30/90/180-day Alpha evaluator.
+"""Virtual paper-trading portfolio and 30/90/180-day Alpha evaluator (SQLite + data_provider).
 
 Modes:
   1. Add a passing committee pick (>= 7.5/10):
      python paper_portfolio.py --add <ticker> <market> <type> <score> <thesis> <risk>
 
   2. Evaluate active positions against 30d / 90d / 180d milestones & benchmark Alpha:
-     python paper_portfolio.py --evaluate [--as-of YYYY-MM-DD]
+     python paper_portfolio.py --evaluate [--as-of YYYY-MM-DD] [--no-cache]
 
   3. Mark a position's milestone as audited (called by Agent-Audytor):
      python paper_portfolio.py --mark-audited <id> <30d|90d|180d>
 
-Benchmarks (verified live in yfinance):
-  - GPW            -> WIG.WA (fallback: ETFBW20TR.WA)
+Benchmarks:
+  - GPW            -> WIG.WA (Stooq `wig` first, fallback `ETFBW20TR.WA` / yfinance)
   - NYSE / NASDAQ  -> ^GSPC (S&P 500)
 """
 
@@ -27,16 +27,14 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-import yfinance as yf
+import data_provider
+import db
 
 ROOT_DIR = Path(__file__).resolve().parent
 WARSAW_TZ = ZoneInfo("Europe/Warsaw")
-DEFAULT_PORTFOLIO_PATH = ROOT_DIR / "data" / "paper_portfolio.json"
-DEFAULT_AUDIT_DUE_PATH = ROOT_DIR / "data" / "audit_due.json"
 
 DUPLICATE_WINDOW_DAYS = 14
 MILESTONES: tuple[tuple[int, str, str, str], ...] = (
-    # (min_days, milestone_key, return_field, next_status)
     (30, "30d", "return_30d", "audited_30d"),
     (90, "90d", "return_90d", "audited_90d"),
     (180, "180d", "return_180d", "closed"),
@@ -58,6 +56,10 @@ logging.basicConfig(
 logger = logging.getLogger("paper_portfolio")
 
 
+def _is_json_file(path: Path | None) -> bool:
+    return path is not None and str(path).endswith(".json")
+
+
 def load_json_list(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
@@ -74,47 +76,32 @@ def save_json_list(items: list[dict[str, Any]], path: Path) -> None:
 
 
 def resolve_benchmark_candidates(market: str, ticker: str = "") -> list[str]:
-    """Return ordered list of benchmark tickers (primary + fallback) for a market."""
     m_up = market.strip().upper()
     if m_up == "GPW" or ticker.upper().endswith(".WA"):
         return ["WIG.WA", "ETFBW20TR.WA"]
     return ["^GSPC"]
 
 
-def fetch_current_price(symbol: str, retries: int = 3) -> tuple[float | None, str | None]:
-    """Fetch latest market price and currency for a stock or index via yfinance with retry."""
-    import time
-
-    for attempt in range(1, retries + 1):
-        try:
-            tk = yf.Ticker(symbol)
-            info = tk.info or {}
-            currency = info.get("currency")
-            price_raw = info.get("regularMarketPrice") or info.get("currentPrice")
-            if price_raw is not None:
-                price = float(price_raw)
-                if price > 0:
-                    return round(price, 4), currency
-
-            hist = tk.history(period="10d", auto_adjust=False)
-            if hist is not None and not hist.empty and "Close" in hist.columns:
-                closes = hist["Close"].dropna()
-                if not closes.empty:
-                    price = float(closes.iloc[-1])
-                    if price > 0:
-                        return round(price, 4), currency
-        except Exception as exc:
-            logger.debug("Price fetch attempt %d failed for %s: %s", attempt, symbol, exc)
-
-        if attempt < retries:
-            time.sleep(1.5)
+def fetch_current_price(
+    symbol: str,
+    use_cache: bool = True,
+    db_path: Path | str | None = None,
+) -> tuple[float | None, str | None]:
+    """Fetch latest market price and currency via data_provider (Stooq GPW -> yfinance + cache)."""
+    res = data_provider.get_latest_price(symbol, use_cache=use_cache, db_path=db_path)
+    if res and res.get("price") is not None and float(res["price"]) > 0:
+        return round(float(res["price"]), 4), res.get("currency")
     return None, None
 
 
-def fetch_benchmark_price(market: str, ticker: str = "") -> tuple[str | None, float | None]:
-    """Fetch benchmark ticker and latest price with automatic GPW fallback."""
+def fetch_benchmark_price(
+    market: str,
+    ticker: str = "",
+    use_cache: bool = True,
+    db_path: Path | str | None = None,
+) -> tuple[str | None, float | None]:
     for bench in resolve_benchmark_candidates(market, ticker):
-        price, _ = fetch_current_price(bench)
+        price, _ = fetch_current_price(bench, use_cache=use_cache, db_path=db_path)
         if price is not None:
             return bench, price
     return None, None
@@ -130,7 +117,6 @@ def has_recent_duplicate(
     entry_date: date,
     window_days: int = DUPLICATE_WINDOW_DAYS,
 ) -> dict[str, Any] | None:
-    """Return existing entry if same ticker was already added within `window_days`."""
     t_up = ticker.upper()
     for item in portfolio:
         if str(item.get("ticker", "")).upper() != t_up:
@@ -147,6 +133,13 @@ def has_recent_duplicate(
     return None
 
 
+def _load_portfolio(portfolio_path: Path | None = None, db_path: Path | str | None = None) -> list[dict[str, Any]]:
+    if _is_json_file(portfolio_path):
+        assert portfolio_path is not None
+        return load_json_list(portfolio_path)
+    return db.list_portfolio_positions(include_closed=True, db_path=db_path)
+
+
 def add_position(
     ticker: str,
     market: str,
@@ -155,19 +148,18 @@ def add_position(
     thesis: str,
     risk: str,
     entry_date_str: str | None = None,
-    portfolio_path: Path = DEFAULT_PORTFOLIO_PATH,
+    portfolio_path: Path | None = None,
+    db_path: Path | str | None = None,
+    use_cache: bool = True,
 ) -> tuple[str, dict[str, Any] | None]:
-    """Add a new paper-portfolio entry if no duplicate exists in the last 14 days.
-
-    Returns (status_code, entry_or_existing) where status_code is 'added', 'duplicate', or 'error'.
-    """
+    """Add a new paper-portfolio entry if no duplicate exists in the last 14 days."""
     ticker_clean = ticker.strip().upper()
     market_clean = market.strip().upper()
     today_pl = datetime.now(timezone.utc).astimezone(WARSAW_TZ).date()
     entry_dt = _parse_iso_date(entry_date_str) if entry_date_str else today_pl
     entry_iso = entry_dt.strftime("%Y-%m-%d")
 
-    portfolio = load_json_list(portfolio_path)
+    portfolio = _load_portfolio(portfolio_path=portfolio_path, db_path=db_path)
     dup = has_recent_duplicate(portfolio, ticker_clean, entry_dt, window_days=DUPLICATE_WINDOW_DAYS)
     if dup is not None:
         logger.info(
@@ -179,12 +171,12 @@ def add_position(
         )
         return "duplicate", dup
 
-    stock_price, currency = fetch_current_price(ticker_clean)
+    stock_price, currency = fetch_current_price(ticker_clean, use_cache=use_cache, db_path=db_path)
     if stock_price is None:
-        logger.error("Nie udało się pobrać ceny spółki %s z yfinance.", ticker_clean)
+        logger.error("Nie udało się pobrać ceny spółki %s.", ticker_clean)
         return "error", None
 
-    bench_ticker, bench_price = fetch_benchmark_price(market_clean, ticker_clean)
+    bench_ticker, bench_price = fetch_benchmark_price(market_clean, ticker_clean, use_cache=use_cache, db_path=db_path)
     if bench_ticker is None or bench_price is None:
         logger.error("Nie udało się pobrać ceny benchmarku dla rynku %s.", market_clean)
         return "error", None
@@ -202,7 +194,7 @@ def add_position(
         "ticker": ticker_clean,
         "rynek": market_clean,
         "typ": typ.strip(),
-        "waluta": currency or ("PLN" if market_clean == "GPW" else "USD"),
+        "waluta": currency or ("PLN" if market_clean == "GPW" or ticker_clean.endswith(".WA") else "USD"),
         "data_wejscia": entry_iso,
         "cena_wejscia": round(stock_price, 2),
         "ocena_komitetu": round(float(score), 2),
@@ -218,10 +210,15 @@ def add_position(
         "status": "active",
     }
 
-    portfolio.append(entry)
-    save_json_list(portfolio, portfolio_path)
+    if _is_json_file(portfolio_path):
+        assert portfolio_path is not None
+        portfolio.append(entry)
+        save_json_list(portfolio, portfolio_path)
+    else:
+        db.upsert_portfolio_position(entry, db_path=db_path)
+
     logger.info(
-        "[OK] Dodano pozycję %s: %s (%s | %s | %.1f/10) @ %.2f %s vs %s @ %.2f",
+        "[OK] Dodano pozycję %s: %s (%s | %s | %.1f/10) @ %.2f %s vs %s @ %.2f | PROCESSED_COUNT=1",
         entry_id,
         ticker_clean,
         market_clean,
@@ -236,7 +233,6 @@ def add_position(
 
 
 def determine_due_milestone(status: str, days_elapsed: int) -> tuple[str, str, str] | None:
-    """Return highest due milestone (milestone_key, return_field, next_status) not yet audited."""
     curr_rank = STATUS_ORDER.get(status, 0)
     if curr_rank >= STATUS_ORDER["closed"]:
         return None
@@ -251,18 +247,20 @@ def determine_due_milestone(status: str, days_elapsed: int) -> tuple[str, str, s
 
 def evaluate_portfolio(
     as_of_str: str | None = None,
-    portfolio_path: Path = DEFAULT_PORTFOLIO_PATH,
-    audit_due_path: Path = DEFAULT_AUDIT_DUE_PATH,
+    portfolio_path: Path | None = None,
+    audit_due_path: Path | None = None,
+    db_path: Path | str | None = None,
+    use_cache: bool = True,
 ) -> list[dict[str, Any]]:
-    """Evaluate all non-closed positions, update return/alpha fields, and write data/audit_due.json."""
+    """Evaluate all non-closed positions, update SQLite `paper_portfolio`, and return due items."""
     today_pl = datetime.now(timezone.utc).astimezone(WARSAW_TZ).date()
     as_of_dt = _parse_iso_date(as_of_str) if as_of_str else today_pl
     as_of_iso = as_of_dt.strftime("%Y-%m-%d")
 
-    portfolio = load_json_list(portfolio_path)
+    portfolio = _load_portfolio(portfolio_path=portfolio_path, db_path=db_path)
     audit_due: list[dict[str, Any]] = []
     bench_cache: dict[str, float | None] = {}
-    updated = False
+    updated_positions: list[dict[str, Any]] = []
 
     for pos in portfolio:
         status = str(pos.get("status", "active"))
@@ -279,9 +277,9 @@ def evaluate_portfolio(
         ticker = str(pos["ticker"])
         bench_ticker = str(pos.get("benchmark_ticker") or resolve_benchmark_candidates(pos.get("rynek", ""), ticker)[0])
 
-        curr_price, _ = fetch_current_price(ticker)
+        curr_price, _ = fetch_current_price(ticker, use_cache=use_cache, db_path=db_path)
         if bench_ticker not in bench_cache:
-            b_price, _ = fetch_current_price(bench_ticker)
+            b_price, _ = fetch_current_price(bench_ticker, use_cache=use_cache, db_path=db_path)
             bench_cache[bench_ticker] = b_price
         curr_bench = bench_cache[bench_ticker]
 
@@ -306,7 +304,7 @@ def evaluate_portfolio(
             "benchmark_return_pct": bench_ret,
             "alpha_pp": alpha_pp,
         }
-        updated = True
+        updated_positions.append(pos)
 
         requires_post_mortem = (
             alpha_pp < UNDERPERFORM_ALPHA_THRESHOLD_PP
@@ -341,16 +339,24 @@ def evaluate_portfolio(
             }
         )
 
-    if updated:
-        save_json_list(portfolio, portfolio_path)
-    save_json_list(audit_due, audit_due_path)
+    if _is_json_file(portfolio_path):
+        assert portfolio_path is not None
+        if updated_positions:
+            save_json_list(portfolio, portfolio_path)
+    else:
+        for pos in updated_positions:
+            db.upsert_portfolio_position(pos, db_path=db_path)
+
+    if _is_json_file(audit_due_path):
+        assert audit_due_path is not None
+        save_json_list(audit_due, audit_due_path)
 
     logger.info(
-        "[OK] Ewaluacja na dzień %s zakończona: %d pozycji w portfelu, %d gotowych do audytu (zapisano w %s).",
+        "[OK] Ewaluacja na dzień %s zakończona: %d pozycji w portfelu, %d gotowych do audytu | PROCESSED_COUNT=%d",
         as_of_iso,
         len(portfolio),
         len(audit_due),
-        audit_due_path,
+        len(portfolio),
     )
     for item in audit_due:
         flag = " [POST-MORTEM]" if item["requires_post_mortem"] else (" [OUTPERFORMER]" if item["strong_outperformer"] else "")
@@ -370,36 +376,41 @@ def evaluate_portfolio(
 def mark_audited(
     entry_id: str,
     milestone: str,
-    portfolio_path: Path = DEFAULT_PORTFOLIO_PATH,
-    audit_due_path: Path = DEFAULT_AUDIT_DUE_PATH,
+    portfolio_path: Path | None = None,
+    audit_due_path: Path | None = None,
+    db_path: Path | str | None = None,
 ) -> bool:
-    """Advance position status after Agent-Audytor completes an audit milestone."""
     milestone_map = {"30d": "audited_30d", "90d": "audited_90d", "180d": "closed"}
     if milestone not in milestone_map:
         logger.error("Nieprawidłowy próg '%s'. Dozwolone: 30d, 90d, 180d.", milestone)
         return False
 
     target_status = milestone_map[milestone]
-    portfolio = load_json_list(portfolio_path)
-    found = False
-    for pos in portfolio:
-        if str(pos.get("id")) == entry_id:
-            pos["status"] = target_status
-            found = True
-            break
-
-    if not found:
-        logger.error("Nie znaleziono pozycji o id '%s' w %s.", entry_id, portfolio_path)
-        return False
-
-    save_json_list(portfolio, portfolio_path)
-
-    # Remove audited item from data/audit_due.json if present
-    if audit_due_path.exists():
-        due_items = load_json_list(audit_due_path)
-        remaining = [d for d in due_items if not (str(d.get("id")) == entry_id and str(d.get("milestone")) == milestone)]
-        if len(remaining) != len(due_items):
-            save_json_list(remaining, audit_due_path)
+    if _is_json_file(portfolio_path):
+        assert portfolio_path is not None
+        portfolio = load_json_list(portfolio_path)
+        found = False
+        for pos in portfolio:
+            if str(pos.get("id")) == entry_id:
+                pos["status"] = target_status
+                found = True
+                break
+        if not found:
+            logger.error("Nie znaleziono pozycji o id '%s' w %s.", entry_id, portfolio_path)
+            return False
+        save_json_list(portfolio, portfolio_path)
+        if _is_json_file(audit_due_path) and audit_due_path is not None and audit_due_path.exists():
+            due_items = load_json_list(audit_due_path)
+            remaining = [d for d in due_items if not (str(d.get("id")) == entry_id and str(d.get("milestone")) == milestone)]
+            if len(remaining) != len(due_items):
+                save_json_list(remaining, audit_due_path)
+    else:
+        pos = db.get_portfolio_position(entry_id, db_path=db_path)
+        if not pos:
+            logger.error("Nie znaleziono pozycji o id '%s' w SQLite (`paper_portfolio`).", entry_id)
+            return False
+        pos["status"] = target_status
+        db.upsert_portfolio_position(pos, db_path=db_path)
 
     logger.info("[OK] Oznaczono pozycję %s jako '%s'.", entry_id, target_status)
     return True
@@ -407,7 +418,7 @@ def mark_audited(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Virtual paper portfolio manager & Alpha evaluator (GPW + NYSE/Nasdaq)."
+        description="Virtual paper portfolio manager & Alpha evaluator (SQLite + data_provider)."
     )
     parser.add_argument(
         "--add",
@@ -418,7 +429,7 @@ def main() -> None:
     parser.add_argument(
         "--evaluate",
         action="store_true",
-        help="Evaluate active positions against 30d/90d/180d milestones and write data/audit_due.json.",
+        help="Evaluate active positions against 30d/90d/180d milestones and print due JSON.",
     )
     parser.add_argument(
         "--mark-audited",
@@ -428,8 +439,9 @@ def main() -> None:
     )
     parser.add_argument("--date", help="Override entry date (YYYY-MM-DD) for --add.")
     parser.add_argument("--as-of", help="Override evaluation date (YYYY-MM-DD) for --evaluate.")
-    parser.add_argument("--file", type=Path, default=DEFAULT_PORTFOLIO_PATH, help="Path to paper_portfolio.json")
-    parser.add_argument("--audit-file", type=Path, default=DEFAULT_AUDIT_DUE_PATH, help="Path to audit_due.json")
+    parser.add_argument("--db", type=Path, default=None, help="Override path to komitet.db.")
+    parser.add_argument("--no-cache", action="store_true", help="Bypass daily price_cache.")
+    parser.add_argument("--json", action="store_true", help="Print --evaluate due items as JSON.")
     args = parser.parse_args()
 
     modes_selected = sum([bool(args.add), bool(args.evaluate), bool(args.mark_audited)])
@@ -451,26 +463,24 @@ def main() -> None:
             thesis=thesis,
             risk=risk,
             entry_date_str=args.date,
-            portfolio_path=args.file,
+            db_path=args.db,
+            use_cache=not args.no_cache,
         )
         if status == "error":
             sys.exit(1)
 
     elif args.evaluate:
-        evaluate_portfolio(
+        due = evaluate_portfolio(
             as_of_str=args.as_of,
-            portfolio_path=args.file,
-            audit_due_path=args.audit_file,
+            db_path=args.db,
+            use_cache=not args.no_cache,
         )
+        if args.json:
+            print(json.dumps(due, ensure_ascii=False, indent=2))
 
     elif args.mark_audited:
         entry_id, milestone = args.mark_audited
-        ok = mark_audited(
-            entry_id=entry_id,
-            milestone=milestone,
-            portfolio_path=args.file,
-            audit_due_path=args.audit_file,
-        )
+        ok = mark_audited(entry_id=entry_id, milestone=milestone, db_path=args.db)
         if not ok:
             sys.exit(1)
 

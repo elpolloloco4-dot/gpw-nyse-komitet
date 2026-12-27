@@ -304,6 +304,40 @@ def send_via_gmail_cli(
             pass
 
 
+def send_alert_email(
+    subject: str,
+    body_md: str,
+    to_email: str | None = None,
+    as_draft: bool | None = None,
+    dry_run: bool = False,
+    gmail_bin: str = "gmail",
+) -> tuple[bool, str]:
+    """Send a standalone Markdown alert/health message via the connected Antigravity Gmail plugin."""
+    load_dotenv(ROOT_DIR / ".env")
+    recipient = (to_email or os.getenv("GMAIL_TO", "")).strip()
+    if not recipient and not dry_run:
+        detected = detect_connected_gmail(gmail_bin=gmail_bin)
+        if detected:
+            recipient = detected
+
+    use_draft = bool(as_draft) if as_draft is not None else bool(os.getenv("AGY_UNATTENDED", "").strip())
+    html_content = render_report_html(body_md)
+
+    if dry_run:
+        return True, f"[DRY-RUN] to={recipient or '(auto)'} | subject={subject} | html={len(html_content)}B"
+
+    if not recipient:
+        return False, "Brak wykrytego adresu odbiorcy Gmail (ustaw GMAIL_TO lub podłącz wtyczkę Gmail)."
+
+    return send_via_gmail_cli(
+        to_email=recipient,
+        subject=subject,
+        html_content=html_content,
+        as_draft=use_draft,
+        gmail_bin=gmail_bin,
+    )
+
+
 def main() -> None:
     load_dotenv(ROOT_DIR / ".env")
 

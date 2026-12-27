@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""Persistent historical committee memory (`data/history.json`).
+"""Persistent historical committee memory backed by SQLite (`decisions_history` in `data/komitet.db`).
 
 Allows Agent-Decydent (4_judge.md) to track previously evaluated stocks and detect
-thesis changes over time (e.g. previously rejected at 6.5/10 on valuation -> now
-upgraded to 8.0/10 after a 9% pullback and strong ESPI/10-Q report).
+thesis changes over time.
 
 Usage:
     python history_manager.py record --date 2026-12-27 --ticker MU --name "Micron" \\
         --market NASDAQ --path Growth --price 760.19 --currency USD --score 7.8 \\
-        --verdict PRZECHODZI --reason "Rekordowy Q1 FY27 i backlog $172 mld"
+        --verdict PRZECHODZI --reason "Rekordowy Q1 FY27 i backlog 172 mld USD"
     python history_manager.py record-from-report raporty/2026-12-27.md
     python history_manager.py lookup MU NVDA ALR.WA
 """
@@ -23,61 +22,84 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import db
+
 ROOT_DIR = Path(__file__).resolve().parent
-DEFAULT_HISTORY_PATH = ROOT_DIR / "data" / "history.json"
 
 
-def load_history(path: Path = DEFAULT_HISTORY_PATH) -> list[dict[str, Any]]:
-    """Load list of past committee verdicts from JSON file."""
-    if not path.exists():
-        return []
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, list) else []
-    except Exception:
-        return []
+def _is_json_file(path: Path | None) -> bool:
+    return path is not None and str(path).endswith(".json")
 
 
-def save_history(records: list[dict[str, Any]], path: Path = DEFAULT_HISTORY_PATH) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # Keep chronologically sorted by date, then ticker
-    ordered = sorted(records, key=lambda r: (str(r.get("date", "")), str(r.get("ticker", ""))))
-    path.write_text(json.dumps(ordered, ensure_ascii=False, indent=2), encoding="utf-8")
+def load_history(path: Path | None = None, db_path: Path | str | None = None) -> list[dict[str, Any]]:
+    if _is_json_file(path):
+        assert path is not None
+        if not path.exists():
+            return []
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
+    rows = db.get_decisions(limit=500, db_path=db_path or path)
+    # Normalize `score` alias for compatibility
+    for r in rows:
+        r.setdefault("score", r.get("committee_score"))
+    return rows
 
 
-def upsert_record(record: dict[str, Any], path: Path = DEFAULT_HISTORY_PATH) -> list[dict[str, Any]]:
-    """Insert or update a (date, ticker) record in history.json."""
-    records = load_history(path)
-    key = (str(record["date"]), str(record["ticker"]).upper())
-    normalized = dict(record)
-    normalized["ticker"] = str(record["ticker"]).upper()
+def upsert_record(
+    record: dict[str, Any],
+    path: Path | None = None,
+    db_path: Path | str | None = None,
+) -> list[dict[str, Any]]:
+    """Insert or update a (date, ticker) record in SQLite `decisions_history`."""
+    if _is_json_file(path):
+        assert path is not None
+        records = load_history(path=path)
+        key = (str(record["date"]), str(record["ticker"]).upper())
+        normalized = dict(record)
+        normalized["ticker"] = str(record["ticker"]).upper()
+        replaced = False
+        for idx, existing in enumerate(records):
+            if (str(existing.get("date")), str(existing.get("ticker", "")).upper()) == key:
+                records[idx] = normalized
+                replaced = True
+                break
+        if not replaced:
+            records.append(normalized)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        ordered = sorted(records, key=lambda r: (str(r.get("date", "")), str(r.get("ticker", ""))))
+        path.write_text(json.dumps(ordered, ensure_ascii=False, indent=2), encoding="utf-8")
+        return ordered
 
-    replaced = False
-    for idx, existing in enumerate(records):
-        if (str(existing.get("date")), str(existing.get("ticker", "")).upper()) == key:
-            records[idx] = normalized
-            replaced = True
-            break
-    if not replaced:
-        records.append(normalized)
-
-    save_history(records, path)
-    return records
+    db.upsert_decision(record, db_path=db_path or path)
+    return load_history(db_path=db_path or path)
 
 
 def get_ticker_history_context(
     ticker: str,
     current_price: float | None = None,
     exclude_date: str | None = None,
-    path: Path = DEFAULT_HISTORY_PATH,
+    path: Path | None = None,
+    db_path: Path | str | None = None,
 ) -> dict[str, Any] | None:
     """Return structured historical context for a ticker (last review + price delta)."""
-    t_upper = ticker.upper()
-    matches = [
-        r for r in load_history(path)
-        if str(r.get("ticker", "")).upper() == t_upper
-        and (exclude_date is None or str(r.get("date")) != exclude_date)
-    ]
+    t_upper = ticker.strip().upper()
+    if _is_json_file(path):
+        matches = [
+            r for r in load_history(path=path)
+            if str(r.get("ticker", "")).upper() == t_upper
+            and (exclude_date is None or str(r.get("date")) != exclude_date)
+        ]
+    else:
+        rows = db.get_decisions_for_ticker(t_upper, limit=10, db_path=db_path or path)
+        matches = [
+            {**r, "score": r.get("committee_score")}
+            for r in rows
+            if exclude_date is None or str(r.get("date")) != exclude_date
+        ]
+
     if not matches:
         return None
 
@@ -99,7 +121,7 @@ def get_ticker_history_context(
         "last_price": last_price,
         "currency": last.get("currency"),
         "price_change_since_last_review_pct": delta_pct,
-        "last_score": last.get("score"),
+        "last_score": last.get("score") if last.get("score") is not None else last.get("committee_score"),
         "last_verdict": last.get("verdict"),
         "last_reason": last.get("reason"),
         "recent_reviews": matches[-3:],
@@ -123,7 +145,6 @@ def parse_report_verdicts(report_path: Path) -> list[dict[str, Any]]:
     report_date = date_match.group(1) if date_match else datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     records: list[dict[str, Any]] = []
-    # Parse summary markdown table rows: | **TICKER** | Name | Market | Path | Price Cur | 30d | **Score / 10** | Verdict |
     for line in text.splitlines():
         if not line.strip().startswith("|") or "---" in line:
             continue
@@ -146,7 +167,6 @@ def parse_report_verdicts(report_path: Path) -> list[dict[str, Any]]:
         score_val = float(score_match.group(1).replace(",", ".")) if score_match else None
         verdict_clean = re.sub(r"[*`]", "", cells[7]).strip()
 
-        # Extract short rationale from the ticker's Judge section if present
         reason = f"Werdykt: {verdict_clean} ({score_val}/10)"
         sec_pattern = rf"##\s+\d+\.\s+{re.escape(ticker_clean)}\b.*?(?=\n##\s+\d+\.|\Z)"
         sec_match = re.search(sec_pattern, text, flags=re.DOTALL)
@@ -166,6 +186,7 @@ def parse_report_verdicts(report_path: Path) -> list[dict[str, Any]]:
                 "price": price_val,
                 "currency": currency,
                 "score": score_val,
+                "committee_score": score_val,
                 "verdict": verdict_clean,
                 "reason": reason,
             }
@@ -174,8 +195,8 @@ def parse_report_verdicts(report_path: Path) -> list[dict[str, Any]]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Manage committee historical memory (data/history.json).")
-    parser.add_argument("--file", type=Path, default=DEFAULT_HISTORY_PATH, help="Path to history.json")
+    parser = argparse.ArgumentParser(description="Manage committee historical memory (SQLite decisions_history).")
+    parser.add_argument("--db", type=Path, default=None, help="Override path to komitet.db")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_rec = sub.add_parser("record", help="Add or update a single verdict record")
@@ -187,7 +208,7 @@ def main() -> None:
     p_rec.add_argument("--price", type=float, required=True)
     p_rec.add_argument("--currency", default="")
     p_rec.add_argument("--score", type=float, required=True)
-    p_rec.add_argument("--verdict", required=True, choices=["PRZECHODZI", "Odrzucono"])
+    p_rec.add_argument("--verdict", required=True)
     p_rec.add_argument("--reason", required=True)
 
     p_rep = sub.add_parser("record-from-report", help="Parse and record all verdicts from a Markdown report")
@@ -208,11 +229,12 @@ def main() -> None:
             "price": args.price,
             "currency": args.currency,
             "score": args.score,
+            "committee_score": args.score,
             "verdict": args.verdict,
             "reason": args.reason,
         }
-        all_recs = upsert_record(rec, path=args.file)
-        print(f"[OK] Zapisano {rec['ticker']} ({rec['date']}, {rec['score']}/10, {rec['verdict']}). Łącznie wpisów: {len(all_recs)}")
+        all_recs = upsert_record(rec, db_path=args.db)
+        print(f"[OK] Zapisano {rec['ticker']} ({rec['date']}, {rec['score']}/10, {rec['verdict']}) w SQLite. Łącznie wpisów: {len(all_recs)}")
 
     elif args.command == "record-from-report":
         if not args.report_file.exists():
@@ -223,12 +245,12 @@ def main() -> None:
             print(f"[INFO] Brak wierszy werdyktów w raporcie {args.report_file}.")
             return
         for rec in parsed:
-            upsert_record(rec, path=args.file)
-        print(f"[OK] Dopisano/zaktualizowano {len(parsed)} spółek z {args.report_file} do {args.file}.")
+            upsert_record(rec, db_path=args.db)
+        print(f"[OK] Dopisano/zaktualizowano {len(parsed)} spółek z {args.report_file} do SQLite (`decisions_history`). PROCESSED_COUNT={len(parsed)}")
 
     elif args.command == "lookup":
         for t in args.tickers:
-            ctx = get_ticker_history_context(t, path=args.file)
+            ctx = get_ticker_history_context(t, db_path=args.db)
             if not ctx:
                 print(f"{t.upper()}: brak w historii komitetu")
             else:

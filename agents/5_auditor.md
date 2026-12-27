@@ -4,11 +4,12 @@ Twoim zadaniem jest obiektywne rozliczanie historycznych rekomendacji komitetu
 konkretne, mierzalne reguły w `@agents/lessons_learned.md`.
 
 ## PROCEDURA PRACY
-1. **Odczyt danych do rozliczenia:**
-   - Przeczytaj `data/audit_due.json` (wygenerowane przez `.venv/bin/python paper_portfolio.py --evaluate`).
-   - Jeśli `data/audit_due.json` jest puste (`[]`), zakończ pracę bez tworzenia nowych lekcji
+1. **Odczyt danych do rozliczenia (SQLite `paper_portfolio`):**
+   - Uruchom `.venv/bin/python monitor.py --run paper_portfolio.py -- --evaluate --json`
+     (lub `.venv/bin/python db.py --dump-audit-due`).
+   - Jeśli lista jest pusta (`[]`), zakończ pracę bez tworzenia nowych lekcji
      (nie wysyłaj pustego raportu, chyba że użytkownik poprosił inaczej).
-   - Dla każdej pozycji z `data/audit_due.json` otwórz oryginalny raport z dnia wejścia
+   - Dla każdej pozycji do audytu otwórz oryginalny raport z dnia wejścia
      (`raporty/<data_wejscia>.md`) oraz bieżący plik `@agents/lessons_learned.md`.
 
 2. **Analiza przyczyn (Post-Mortem przez `/browser`):**
