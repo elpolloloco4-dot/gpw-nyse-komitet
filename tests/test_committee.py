@@ -1,4 +1,4 @@
-"""Unit tests for gpw-nyse-komitet screener and WhatsApp alert sender."""
+"""Unit tests for gpw-nyse-komitet screener and Gmail plugin report sender."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 import screener
-import send_whatsapp
+import send_gmail
 
 
 @pytest.fixture(scope="module")
@@ -23,11 +23,9 @@ def exclusions() -> dict:
 
 
 def test_china_adr_and_vie_exclusions(exclusions: dict) -> None:
-    # Hard blocklist
     blocked, reason = screener.check_china_hk_vie_exclusion("BABA", {"country": "Cayman Islands"}, exclusions)
     assert blocked and "hard_blocklist" in (reason or "")
 
-    # Cayman VIE operating in PRC
     blocked, reason = screener.check_china_hk_vie_exclusion(
         "XYZ",
         {
@@ -38,7 +36,6 @@ def test_china_adr_and_vie_exclusions(exclusions: dict) -> None:
     )
     assert blocked and "vie_haven" in (reason or "")
 
-    # Legitimate Polish company passes
     blocked, _ = screener.check_china_hk_vie_exclusion(
         "PKO.WA",
         {"country": "Poland", "city": "Warsaw", "longBusinessSummary": "Retail and corporate banking in Poland."},
@@ -60,7 +57,6 @@ def test_early_biotech_exclusion(exclusions: dict) -> None:
     )
     assert blocked and "biotech_low_or_no_revenue" in (reason or "")
 
-    # Profitable commercial pharma passes
     blocked, _ = screener.check_early_biotech_exclusion(
         "USA",
         {
@@ -77,12 +73,9 @@ def test_early_biotech_exclusion(exclusions: dict) -> None:
 
 
 def test_dividend_yield_resolution() -> None:
-    # Prefer dividendRate / price
     assert screener.resolve_dividend_yield_pct({"dividendRate": 5.0, "dividendYield": 5.0}, 100.0) == 5.0
-    # Handle decimal fraction vs percentage
     assert screener.resolve_dividend_yield_pct({"trailingAnnualDividendYield": 0.045}, 100.0) == 4.5
     assert screener.resolve_dividend_yield_pct({"dividendYield": 4.8}, 100.0) == 4.8
-    # Guard against corrupt 80% spike
     assert screener.resolve_dividend_yield_pct({"dividendYield": 80.0}, 100.0) is None
 
 
@@ -94,17 +87,13 @@ def test_evaluate_value_path_gpw_and_usa() -> None:
         "fiftyTwoWeekLow": 48.0,
         "revenueGrowth": 0.04,
     }
-    # Drops 6% in 30d -> passes Value GPW
     res = screener.evaluate_value_path("GPW", gpw_info, price=50.0, change_30d_pct=-6.0)
     assert res is not None
     assert res["dividend_yield_pct"] == 6.0
     assert any("spadek_30d" in s for s in res["value_signals"])
 
-    # Fails if dividend <= 4% on GPW
     low_div = dict(gpw_info, dividendRate=1.5)
     assert screener.evaluate_value_path("GPW", low_div, price=50.0, change_30d_pct=-6.0) is None
-
-    # Fails if no opportunity signal (up 5% in 30d and far from 52w low)
     assert screener.evaluate_value_path("GPW", gpw_info, price=70.0, change_30d_pct=5.0) is None
 
 
@@ -114,18 +103,16 @@ def test_evaluate_growth_path() -> None:
         "earningsGrowth": 0.30,
         "freeCashflow": 500_000_000,
         "pegRatio": 1.25,
-        "debtToEquity": 45.0,  # yfinance % -> 0.45x
+        "debtToEquity": 45.0,
     }
     res = screener.evaluate_growth_path(good_growth)
     assert res is not None
     assert res["debt_to_equity"] == 0.45
     assert res["peg"] == 1.25
 
-    # Rejects Debt/Equity >= 1.0 (120% -> 1.2x)
     high_debt = dict(good_growth, debtToEquity=120.0)
     assert screener.evaluate_growth_path(high_debt) is None
 
-    # Rejects PEG >= 2.0
     high_peg = dict(good_growth, pegRatio=2.3)
     assert screener.evaluate_growth_path(high_peg) is None
 
@@ -145,15 +132,35 @@ def test_select_top_candidates_balanced() -> None:
     assert {"A.WA", "B.WA", "AAA", "BBB", "CCC"} == tickers
 
 
-def test_send_whatsapp_prepare_and_mock_send() -> None:
-    long_msg = "A" * 1500
-    trimmed = send_whatsapp.prepare_message(long_msg, max_chars=1200)
-    assert len(trimmed) <= 1200
-    assert trimmed.endswith("[...]")
-    assert send_whatsapp.mask_phone("+48123456789") == "+48***789"
+def test_send_gmail_subject_html_and_cli_invocation() -> None:
+    sample_md = (
+        "# Raport\n\n"
+        "| Ticker | Werdykt |\n|---|---|\n"
+        "| **MU** | **PRZECHODZI** |\n"
+        "| **NVDA** | **PRZECHODZI** |\n"
+        "| **LYB** | Odrzucono |\n"
+    )
+    subj = send_gmail.derive_subject(Path("raporty/2026-12-27.md"), sample_md)
+    assert subj == "[Komitet GPW+NYSE] 2026-12-27 — 2 okazje (>=7.5/10)"
 
-    mock_resp = MagicMock(status_code=200, text="Message queued.")
-    with patch("send_whatsapp.requests.get", return_value=mock_resp) as mock_get:
-        ok, _ = send_whatsapp.send_callmebot_message("+48123456789", "secretkey", "Test alert")
+    html = send_gmail.render_report_html(sample_md)
+    assert "border-collapse:collapse" in html
+    assert "#dcfce7" in html  # green badge for PRZECHODZI
+
+    mock_sendas = MagicMock(
+        returncode=0,
+        stdout=json.dumps([{"isPrimary": True, "sendAsEmail": "investor@gmail.com"}]),
+        stderr="",
+    )
+    with patch("send_gmail.subprocess.run", return_value=mock_sendas):
+        assert send_gmail.detect_connected_gmail() == "investor@gmail.com"
+
+    mock_send = MagicMock(returncode=0, stdout="Sent message id: abc123", stderr="")
+    with patch("send_gmail.subprocess.run", return_value=mock_send) as mock_run:
+        ok, detail = send_gmail.send_via_gmail_cli("investor@gmail.com", subj, html)
         assert ok
-        mock_get.assert_called_once()
+        assert "abc123" in detail
+        called_cmd = mock_run.call_args[0][0]
+        assert called_cmd[:3] == ["gmail", "mutate", "send"]
+        assert "--html" in called_cmd
+        assert "--body-file" in called_cmd

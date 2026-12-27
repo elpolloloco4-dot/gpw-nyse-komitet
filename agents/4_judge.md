@@ -8,10 +8,10 @@ Zważ argumenty Agenta-Byka i Agenta-Sceptyka. Twoim domyślnym werdyktem jest
 - Jakość katalizatorów: 0–2 pkt
 - Odporność na zarzuty Sceptyka: 0–2 pkt
 
-## PRÓG WYSYŁKI NA WHATSAPP
-- **Ocena 7.5 lub wyżej:** Spółka przechodzi. Przygotuj zwięzły alert pod telefon
-  (max 1200 znaków) zawierający: Ticker, Rynek, Typ (Value/Growth), Ocenę X/10,
-  2 zdania tezy Byka, 1 główne ryzyko od Sceptyka, kluczowe wskaźniki oraz link
-  do źródła. Wyślij go komendą: `python send_whatsapp.py <plik_alertu>`.
-- **Ocena poniżej 7.5:** NIE wysyłaj wiadomości na WhatsApp. Zapisz pełny
-  zapis debaty wyłącznie w pliku `raporty/RRRR-MM-DD.md` ze statusem „Odrzucono”.
+## WERDYKT I WYSYŁKA NA GMAIL (WTYCZKA GMAIL)
+- **Ocena 7.5 lub wyżej:** Spółka otrzymuje status **PRZECHODZI** (wyróżniona w tabeli podsumowującej na górze raportu).
+- **Ocena poniżej 7.5:** Spółka otrzymuje status **Odrzucono** wraz z uzasadnieniem.
+- Zapisz pełny zapis debaty (tabela podsumowująca + sekcje Byk, Sceptyk, Decydent z linkami do źródeł) w pliku `raporty/RRRR-MM-DD.md`.
+- Wyślij **cały raport dzienny** na podłączony adres Gmail użytkownika komendą:
+  `.venv/bin/python send_gmail.py raporty/RRRR-MM-DD.md`
+  (skrypt automatycznie wykrywa podpięty adres z wtyczki `gmail`, formatuje tabele jako HTML z inline CSS i ustawia temat z liczbą spółek `>= 7.5/10`; w trybie bez nadzoru `AGY_UNATTENDED` tworzy szkic w Gmailu).
