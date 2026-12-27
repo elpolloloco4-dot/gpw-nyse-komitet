@@ -30,6 +30,8 @@ import pandas as pd
 import requests
 import yfinance as yf
 
+import earnings_guard
+
 logger = logging.getLogger("enrichment")
 
 HTTP_HEADERS = {
@@ -668,11 +670,13 @@ def enrich_candidate(
     peers = build_peer_comparison(candidate, universe_snapshots)
     revisions = fetch_analyst_revisions(tk, float(candidate.get("price") or 0))
     forensic = compute_forensic_checks(tk, info)
+    eg_info = earnings_guard.evaluate_earnings_guard(tk, info=info)
 
     enriched = dict(candidate)
     enriched["smart_money"] = smart_money
     enriched["peer_comparison"] = peers
     enriched["analyst_revisions"] = revisions
     enriched["forensic_check"] = forensic
+    enriched["earnings_guard"] = eg_info
     enriched["committee_history"] = history_entry
     return enriched

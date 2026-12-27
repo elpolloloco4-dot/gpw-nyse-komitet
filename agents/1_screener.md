@@ -33,9 +33,12 @@ Dla czołowych kandydatów `screener.py` automatycznie dołącza i uwzględnia w
   (+3 pkt za rewizje w górę, -3 pkt za rewizje w dół).
 - **Forensic Check:** Wstępne wskaźniki bilansowe dla Sceptyka (OCF/Net Income, FCF Payout,
   rozwodnienie/SBC, dług krótkoterminowy <12m).
+- **Tarcza przed wynikami (`earnings_guard`):** Data najbliższego raportu kwartalnego (`yfinance`)
+  i liczba dni roboczych do publikacji (`guard_triggered: true`, jeśli `< 5` dni roboczych)
+  oraz automatyczne priorytetowe wczytanie spółek wracających z kolejki `data/post_earnings_queue.json`.
 - **Pamięć historyczna:** Poprzednie oceny z `data/history.json` wraz ze zmianą kursu od ostatniej debaty.
 
 ## FORMAT WYJŚCIA
 Zapisz w `data/candidates.json` listę 3–5 spółek z pełnymi wskaźnikami bazowymi oraz sekcjami
-`smart_money`, `peer_comparison`, `analyst_revisions`, `forensic_check` i `committee_history`.
+`smart_money`, `peer_comparison`, `analyst_revisions`, `forensic_check`, `earnings_guard` i `committee_history`.
 Jeśli żadna spółka nie spełnia kryteriów, zapisz pustą listę `[]`.

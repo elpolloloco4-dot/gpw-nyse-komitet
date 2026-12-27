@@ -37,6 +37,7 @@ import pandas as pd
 import yfinance as yf
 from yfinance import EquityQuery
 
+import earnings_guard
 import enrichment
 import history_manager
 
@@ -822,6 +823,15 @@ def main() -> None:
         for t in universe.get(group_key, []):
             scan_map.setdefault(t.upper(), ("USA", group_key))
 
+    # Inject any tickers from post_earnings_queue.json that are due for re-evaluation today
+    due_rechecks = earnings_guard.get_due_rechecks(as_of_str=today_str)
+    due_recheck_map: dict[str, dict[str, Any]] = {}
+    for item in due_rechecks:
+        t = str(item["ticker"]).upper()
+        due_recheck_map[t] = item
+        m_bucket = "GPW" if str(item.get("market", "")).upper() == "GPW" or t.endswith(".WA") else "USA"
+        scan_map.setdefault(t, (m_bucket, "post_earnings_queue"))
+
     if not args.skip_dynamic_screen:
         for t in fetch_dynamic_screener_tickers("GPW", max_count=80):
             scan_map.setdefault(t, ("GPW", "gpw_other_liquid"))
@@ -830,11 +840,12 @@ def main() -> None:
 
     all_tickers = list(scan_map.keys())
     logger.info(
-        "Scanning %d tickers (GPW: %d, USA: %d; watchlist: %d) with %d workers...",
+        "Scanning %d tickers (GPW: %d, USA: %d; watchlist: %d; post-earnings due: %d) with %d workers...",
         len(all_tickers),
         sum(1 for _, (m, _) in scan_map.items() if m == "GPW"),
         sum(1 for _, (m, _) in scan_map.items() if m == "USA"),
         len(watchlist_tickers),
+        len(due_recheck_map),
         args.workers,
     )
 
@@ -867,7 +878,13 @@ def main() -> None:
                 universe_snapshots.append(res["snapshot"])
             st = res["status"]
             if st == "pass":
-                passed.append(res["candidate"])
+                cand = res["candidate"]
+                if cand["ticker"] in due_recheck_map:
+                    cand["from_post_earnings_queue"] = True
+                    cand["post_earnings_queue_entry"] = due_recheck_map[cand["ticker"]]
+                else:
+                    cand["from_post_earnings_queue"] = False
+                passed.append(cand)
             elif st == "excluded_china_hk":
                 excluded_china.append(
                     {"ticker": res["ticker"], "name": res.get("name"), "reason": res["reason"]}
@@ -882,12 +899,21 @@ def main() -> None:
                 reason_key = str(res.get("reason", "other")).split(":")[0]
                 fail_counts[reason_key] = fail_counts.get(reason_key, 0) + 1
 
-    # Enrich top shortlist with Smart Money, Peer Comparison, Analyst Revisions, Forensic Check & History
+    # Enrich top shortlist with Smart Money, Peer Comparison, Analyst Revisions, Forensic Check, Earnings Guard & History
     shortlist_size = max(10, args.max_candidates * 2)
     shortlist = select_top_candidates(passed, max_candidates=shortlist_size)
+    # Guarantee any due post-earnings tickers that passed are included in the shortlist
+    shortlist_tickers = {c["ticker"] for c in shortlist}
+    for c in passed:
+        if c.get("from_post_earnings_queue") and c["ticker"] not in shortlist_tickers:
+            shortlist.append(c)
+            shortlist_tickers.add(c["ticker"])
 
     if shortlist and not args.skip_enrichment:
-        logger.info("Enriching top %d shortlisted candidates (Smart Money, Peers, Revisions, Forensic, History)...", len(shortlist))
+        logger.info(
+            "Enriching top %d shortlisted candidates (Smart Money, Peers, Revisions, Forensic, Earnings Guard, History)...",
+            len(shortlist),
+        )
         has_gpw = any(c["market_bucket"] == "GPW" for c in shortlist)
         knf_registry = enrichment.fetch_knf_short_registry() if has_gpw else None
 
@@ -905,7 +931,15 @@ def main() -> None:
                 history_entry=hist_ctx,
             )
             enriched_shortlist.append(apply_enrichment_score_adjustments(enr))
-        top_candidates = select_top_candidates(enriched_shortlist, max_candidates=args.max_candidates)
+
+        # Prioritize due post-earnings rechecks in final top_candidates
+        due_enriched = [c for c in enriched_shortlist if c.get("from_post_earnings_queue")]
+        regular_enriched = [c for c in enriched_shortlist if not c.get("from_post_earnings_queue")]
+        slots_left = max(0, args.max_candidates - len(due_enriched))
+        top_candidates = due_enriched[: args.max_candidates] + select_top_candidates(
+            regular_enriched, max_candidates=slots_left
+        )
+        top_candidates.sort(key=lambda c: c["score"], reverse=True)
     else:
         top_candidates = select_top_candidates(passed, max_candidates=args.max_candidates)
 
@@ -923,6 +957,7 @@ def main() -> None:
         "generated_at_warsaw": now_pl.strftime("%Y-%m-%d %H:%M %Z"),
         "scanned_total": len(all_tickers),
         "peer_universe_snapshots": len(universe_snapshots),
+        "post_earnings_due_tickers": list(due_recheck_map.keys()),
         "passed_total": len(passed),
         "passed_value": sum(1 for c in passed if "Value" in c["matched_paths"]),
         "passed_growth": sum(1 for c in passed if "Growth" in c["matched_paths"]),
@@ -936,6 +971,8 @@ def main() -> None:
                 "score": c["score"],
                 "forensic_status": (c.get("forensic_check") or {}).get("status"),
                 "revisions_signal": (c.get("analyst_revisions") or {}).get("signal"),
+                "earnings_guard": (c.get("earnings_guard") or {}).get("status"),
+                "next_earnings_date": (c.get("earnings_guard") or {}).get("next_earnings_date"),
             }
             for c in top_candidates
         ],
@@ -966,8 +1003,10 @@ def main() -> None:
     for c in top_candidates:
         fc = (c.get("forensic_check") or {}).get("status", "-")
         rv = (c.get("analyst_revisions") or {}).get("signal", "-")
+        eg = c.get("earnings_guard") or {}
+        eg_lbl = f"HOLD({eg.get('business_days_until_earnings')}d)" if eg.get("guard_triggered") else (eg.get("next_earnings_date") or "-")
         logger.info(
-            "  * %-8s | %-6s | %-12s | Price: %s %s (30d: %s%%) | Score: %s | Forensic: %s | Rev: %s",
+            "  * %-8s | %-6s | %-12s | Price: %s %s (30d: %s%%) | Score: %s | Forensic: %s | Rev: %s | Earnings: %s",
             c["ticker"],
             c["market"],
             c["path"],
@@ -977,6 +1016,7 @@ def main() -> None:
             c["score"],
             fc,
             rv,
+            eg_lbl,
         )
 
 

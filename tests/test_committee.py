@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -15,12 +15,14 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+import earnings_guard
 import enrichment
 import history_manager
 import macro_context
 import paper_portfolio
 import screener
 import send_gmail
+import thesis_monitor
 
 
 @pytest.fixture(scope="module")
@@ -429,4 +431,102 @@ def test_paper_portfolio_evaluate_milestones_alpha_and_mark_audited(tmp_path: Pa
         assert due_185[0]["milestone"] == "180d"
     assert paper_portfolio.mark_audited("2026-10-01_TEST", "180d", portfolio_path=pf_path, audit_due_path=due_path)
     assert paper_portfolio.load_json_list(pf_path)[0]["status"] == "closed"
+
+
+def test_earnings_guard_business_days_and_queue(tmp_path: Path) -> None:
+    q_path = tmp_path / "post_earnings_queue.json"
+    # Mon 2027-01-25 -> Fri 2027-01-29 is 4 business days (< 5) -> HOLD!
+    # Next business day after Fri 2027-01-29 is Mon 2027-02-01.
+    res_hold = earnings_guard.evaluate_earnings_guard(
+        tk=None,
+        today=date(2027, 1, 25),
+        calendar_override={"Earnings Date": [date(2027, 1, 29)]},
+    )
+    assert res_hold["guard_triggered"] is True
+    assert res_hold["status"] == "HOLD_BEFORE_EARNINGS"
+    assert res_hold["business_days_until_earnings"] == 4
+    assert res_hold["recheck_after_date"] == "2027-02-01"
+
+    # Mon 2027-01-18 -> Fri 2027-01-29 is 9 business days (>= 5) -> CLEAR
+    res_clear = earnings_guard.evaluate_earnings_guard(
+        tk=None,
+        today=date(2027, 1, 18),
+        calendar_override={"Earnings Date": [date(2027, 1, 29)]},
+    )
+    assert res_clear["guard_triggered"] is False
+    assert res_clear["status"] == "CLEAR"
+    assert res_clear["business_days_until_earnings"] == 9
+
+    # Defer -> not due on 2027-01-29 -> due on 2027-02-01 -> resolve
+    earnings_guard.defer_ticker(
+        "LYB", "NYSE", "Value", "2027-01-29", "Raport za 4 dni robocze",
+        deferred_date_str="2027-01-25", queue_path=q_path,
+    )
+    assert earnings_guard.get_due_rechecks(as_of_str="2027-01-29", queue_path=q_path) == []
+    due = earnings_guard.get_due_rechecks(as_of_str="2027-02-01", queue_path=q_path)
+    assert len(due) == 1 and due[0]["ticker"] == "LYB"
+    assert earnings_guard.resolve_ticker("LYB", verdict="PRZECHODZI (7.9/10)", queue_path=q_path)
+    assert earnings_guard.get_due_rechecks(as_of_str="2027-02-02", queue_path=q_path) == []
+
+
+def test_thesis_monitor_broken_thesis_triggers_and_watchlist(tmp_path: Path) -> None:
+    # 1. 3 consecutive quarters of declining gross margin (latest col first: 31% < 34% < 37% < 40%)
+    q_inc = pd.DataFrame(
+        {
+            "Q4": [1000.0, 310.0, 150.0],
+            "Q3": [1000.0, 340.0, 160.0],
+            "Q2": [1000.0, 370.0, 155.0],
+            "Q1": [1000.0, 400.0, 170.0],
+        },
+        index=["Total Revenue", "Gross Profit", "Operating Income"],
+    )
+    m_res = thesis_monitor.check_quarterly_margin_erosion(q_inc)
+    assert m_res["gross_margin_decline_3q"] is True
+    assert m_res["operating_margin_decline_3q"] is False
+    assert m_res["triggered"] is True
+
+    # 2. Sudden QoQ debt spike (+40%)
+    q_bs = pd.DataFrame({"Q4": [1400.0], "Q3": [1000.0]}, index=["Total Debt"])
+    d_res = thesis_monitor.check_debt_spike(q_bs, info={"sector": "Industrials", "debtToEquity": 180.0})
+    assert d_res["triggered"] is True
+    assert d_res["debt_qoq_change_pct"] == 40.0
+    assert len(d_res["flags"]) == 2
+
+    # 3. Dividend cut (-49.6%)
+    divs = pd.Series(
+        [1.37, 1.37, 1.37, 1.37, 0.69],
+        index=pd.to_datetime(["2025-03-01", "2025-06-01", "2025-09-01", "2025-12-01", "2026-03-01"]),
+    )
+    div_res = thesis_monitor.check_dividend_cut(divs)
+    assert div_res["dividend_cut_detected"] is True
+    assert div_res["change_pct"] == -49.6
+
+    # 4. set_watchlist_thesis + load_monitored_positions merge
+    wl_path = tmp_path / "watchlist.json"
+    wl_path.write_text(json.dumps({"gpw": [{"ticker": "PKO.WA", "name": "PKO BP"}], "usa": []}), encoding="utf-8")
+    pf_path = tmp_path / "paper_portfolio.json"
+    pf_path.write_text(
+        json.dumps([{"id": "2026-12-27_MU", "ticker": "MU", "rynek": "NASDAQ", "teza_skrot": "HBM boom", "glowne_ryzyko": "CapEx", "status": "active"}]),
+        encoding="utf-8",
+    )
+    assert thesis_monitor.set_watchlist_thesis("PKO.WA", "Dywidenda >6% i stabilne ROE", ["cięcie dywidendy"], watchlist_path=wl_path)
+    monitored = thesis_monitor.load_monitored_positions(watchlist_path=wl_path, portfolio_path=pf_path)
+    assert {m["ticker"] for m in monitored} == {"PKO.WA", "MU"}
+
+
+def test_send_gmail_broken_thesis_and_held_badges() -> None:
+    md = (
+        "# Raport\n\n"
+        "**ZŁAMANA TEZA — ROZWAŻ WYJŚCIE**\n\n"
+        "| Ticker | Werdykt |\n|---|---|\n"
+        "| **NVDA** | Wstrzymane przed wynikami |\n"
+    )
+    subj = send_gmail.derive_subject(Path("raporty/2026-12-27.md"), md)
+    assert subj.startswith("🚨 ZŁAMANA TEZA |")
+    assert "1 wstrzymane przed wynikami" in subj
+
+    html = send_gmail.render_report_html(md)
+    assert "#fee2e2" in html  # red broken-thesis badge
+    assert "#fef3c7" in html  # amber earnings-guard badge
+
 

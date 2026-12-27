@@ -1,0 +1,83 @@
+{
+  "generated_at_utc": "2026-12-27T16:20:54.200839+00:00",
+  "generated_at_warsaw": "2026-12-27 17:20 CET",
+  "monitored_count": 1,
+  "broken_thesis_candidates": 0,
+  "fresh_earnings_checks": 1,
+  "positions": [
+    {
+      "ticker": "MU",
+      "name": "Micron Technology, Inc.",
+      "market": "USA",
+      "source": "paper_portfolio",
+      "thesis": "Rekordowy Q1 FY27 (63,6 mld USD), dyskonto P/E -85% vs Semiconductors, backlog 172 mld USD take-or-pay.",
+      "invalidation_triggers": [
+        "Sprzedaż insiderów 29,6 mln USD (90d) oraz ryzyko szczytu cyklu pamięci i CapEx >55 mld USD w 2028 r."
+      ],
+      "entry_date": "2026-12-27",
+      "entry_price": 760.19,
+      "current_price": 760.19,
+      "pnl_since_entry_pct": 0.0,
+      "status": "CHECK_NEW_REPORT",
+      "red_flags": [],
+      "fresh_earnings_within_14d": true,
+      "last_earnings_date": "2026-12-17",
+      "next_earnings_date": "2027-03-24",
+      "margin_check": {
+        "gross_margins_4q_pct": [
+          73.96,
+          64.64,
+          42.83,
+          32.05
+        ],
+        "operating_margins_4q_pct": [
+          68.78,
+          61.44,
+          38.92,
+          25.72
+        ],
+        "gross_margin_decline_3q": false,
+        "operating_margin_decline_3q": false,
+        "triggered": false
+      },
+      "debt_check": {
+        "latest_total_debt_mln": 5179.0,
+        "debt_qoq_change_pct": -18.8,
+        "debt_yoy_change_pct": -64.5,
+        "debt_to_equity": 0.03,
+        "flags": [],
+        "triggered": false
+      },
+      "dividend_check": {
+        "has_dividends": true,
+        "latest_dividend": 0.15,
+        "latest_dividend_date": "2026-10-14",
+        "reference_prior_dividend": 0.115,
+        "change_pct": 30.4,
+        "dividend_cut_detected": false
+      },
+      "recent_news_14d": [
+        {
+          "title": "Micron beats on earnings as revenue more than quadruples. Stock still drops - CNBC",
+          "url": "https://news.google.com/rss/articles/CBMiekFVX3lxTFB2UzVxZ2I0Znk5ZHVyR1ZMV3hHX1d4d3NWaWRLUVhZbEs2bVFhT0pFT1poMmJsenFwaUtHSjZCS0h1eDB2OXNITlZzZGpyQ2hTZUtEOFhLZzFaWnNneGdYTm92ZUJqUzBrVmhBejdzekpfcE54V0RNaUdB0gF_QVVfeXFMTTZzaG1qNlItenNsbjd6ZVBaU1dGRFBaNjViXzJwRlcyVTBjVjJRaUwtMkJzOXhYWVpyMERDaTdUa3Z3ajJMUkRoZG9pcURnTnE5X3hjMGZmRm5OMkpqSnJhSXFSR3I4Y0RLN2g4dzY0Q1ZCekExSmtlYjhjaDRvSQ?oc=5",
+          "published": "Thu, 17 Dec 2026 08:00:00 GMT"
+        },
+        {
+          "title": "‘You Could Do Worse Than Paying 4 Times Next Year’s Earnings,’ Says Jim Cramer. Micron Has Jumped 12% in a Week, but Omdia Now Sees DRAM Prices Falling in 2028 - Yahoo Finance",
+          "url": "https://news.google.com/rss/articles/CBMilgFBVV95cUxQdUI1VTREZFpteXBzRHQ0UjhMYUFnVlo2Tm9kVXlFRzFSckpzXzhzVTBpckhENzJSSXB1WDBSeFNYTU9kNnNkRTJqTHVPeGRWUzZNRFZYcFlxbm04b1U0UHhZWmt4T0kzRHdiTlFUVlFManZIMkNoelA4U09ubHVlaG1iUWVQdHFqQnI0NFhTWG1pcWZNWHc?oc=5",
+          "published": "Tue, 15 Dec 2026 08:00:00 GMT"
+        },
+        {
+          "title": "Micron Likely to Beat Q1 Earnings Estimates: How to Play MU Stock? - Nasdaq",
+          "url": "https://news.google.com/rss/articles/CBMilAFBVV95cUxOOWt3dnZQX2RLMGU0LVU4SmVrclkyMnBhUVgzVllqMDIyNDRJaDktOXNWNkJGM3p2dmFtSXdhQnA3bTJTbE5jclY0ak5GYm1zNDZ1emFNajlVMUFKYUYzVVNVOTdERDVTNUZXRHFnUHlWS3VSTGlDVUt0T01vTUNDdnVxa0dlMjd2cDJkOXZyMUVEMGZm?oc=5",
+          "published": "Mon, 14 Dec 2026 08:00:00 GMT"
+        },
+        {
+          "title": "Micron (MU) Q1 2027 Earnings Call Transcript - The Motley Fool",
+          "url": "https://news.google.com/rss/articles/CBMiowFBVV95cUxOVndLSU5NVGZvTWt1NzVKMGdkZHRSb2hiWE5FcWFYVjAtNGdRUm56Qm12eEEtaHh4c0xJRERrTU9UVWxDbWxmWU5MQXpfNHA4emhpRmpocVMxSlVVS09SR2FCcU9faUtYbmpqZERuOWpCdHZnQ3hka2ZaQXY0OFZFekJUNl9fdlY0RnF5YU5QTVVnZWFrV1RZSEthdjNnbGRpVTUw?oc=5",
+          "published": "Fri, 18 Dec 2026 17:09:26 GMT"
+        }
+      ]
+    }
+  ]
+}

@@ -1,36 +1,46 @@
-# GPW + NYSE/Nasdaq Komitet Inwestycyjny (v3 — 6 Agentów + Paper Portfolio)
+# GPW + NYSE/Nasdaq Komitet Inwestycyjny (v4 — 7 Agentów: Buy, Guard, Hold/Sell & Self-Learning)
 
-Automatyczny system **6 agentów** do wyszukiwania okazji inwestycyjnych (**Value / Dywidenda** oraz **Growth**) na GPW i NYSE/Nasdaq — z kontekstem makro, sygnałami Smart Money, porównaniem z branżą, rewizjami EPS, audytem bilansu (*Forensic Check*), pamięcią historyczną, **wirtualnym portfelem (paper trading)**, **miesięczną pętlą samouczenia (`Agent-Audytor` + `lessons_learned.md`)** oraz wysyłką pełnych raportów HTML przez **wtyczkę Gmail**.
+Automatyczny system **7 agentów** obejmujący cały cykl inwestycyjny na GPW i NYSE/Nasdaq:
+- **Makro + Selekcja + Debata (Buy-Side):** `0_macro`, `1_screener`, `2_bull`, `3_bear` (Forensic Check), `4_judge`
+- **Tarcza przed wynikami (Earnings Guard):** blokada zakupów `< 5` dni roboczych przed raportem kwartalnym + automatyczna kolejka na dzień po raporcie (`earnings_guard.py`)
+- **Strażnik Tezy (Sell-Side Monitor):** monitoring posiadanych pozycji z `watchlist.json` i `paper_portfolio.json` pod kątem złamanej tezy (`thesis_monitor.py` + `6_sell_monitor.md`)
+- **Wirtualny portfel + Miesięczne samouczenie:** rozliczanie Alphy 30/90/180d vs `WIG.WA` i `^GSPC` (`paper_portfolio.py` + `5_auditor.md` + `lessons_learned.md`)
+- **Wysyłka HTML:** pełne raporty i alerty **`🚨 ZŁAMANA TEZA`** przez **wtyczkę Gmail** (`send_gmail.py`)
 
 ## Architektura projektu
 
 ```text
 gpw-nyse-komitet/
 ├── .env.example                      # Opcjonalne nadpisania (GMAIL_TO, prefiks tematu)
-├── watchlist.json                    # Twój portfel / obserwowane spółki (53 spółki GPW + USA)
+├── watchlist.json                    # Portfel / obserwowani (obsługuje `thesis` + `invalidation_triggers`)
 ├── macro_context.py                  # Agent 0: stopy, waluty, surowce, VIX -> data/macro_context.json
-├── screener.py                       # Agent 1: skaner GPW + NYSE/Nasdaq (Value + Growth + bonusy)
-├── enrichment.py                     # Wzbogacanie: Smart Money, Peers, Rewizje EPS, Forensic Check
+├── screener.py                       # Agent 1: skaner GPW + NYSE/Nasdaq + kolejka po wynikach
+├── enrichment.py                     # Smart Money, Peers, Rewizje EPS, Forensic Check, Earnings Guard
+├── earnings_guard.py                 # Tarcza przed wynikami (<5 dni roboczych) + data/post_earnings_queue.json
+├── thesis_monitor.py                 # Strażnik Tezy (3Q spadek marż, skok długu, cięcie dywidendy, świeże raporty)
 ├── history_manager.py                # Pamięć historyczna wszystkich ocen (data/history.json)
 ├── paper_portfolio.py                # Wirtualny portfel (--add / --evaluate / --mark-audited)
-├── send_gmail.py                     # Wysyłka raportów dziennych i miesięcznych przez wtyczkę Gmail
+├── send_gmail.py                     # Wysyłka raportów HTML przez wtyczkę Gmail (`gmail` CLI)
 ├── config/
 │   ├── exclusions.json               # Twarde wykluczenia: Chiny/HK/VIE/ADR + wczesny biotech
 │   └── universe_seed.json            # Uniwersum spółek GPW (WIG20/mWIG40/sWIG80) + USA
 ├── data/
 │   ├── macro_context.json            # Dane makro dla Agenta 0
+│   ├── thesis_monitor.json           # Diagnostyka Strażnika Tezy dla posiadanych pozycji
 │   ├── candidates.json               # Wyjście Agenta 1 (max 3–5 wzbogaconych spółek lub [])
+│   ├── post_earnings_queue.json      # Kolejka spółek wstrzymanych przed wynikami na dzień po raporcie
 │   ├── screener_audit.json           # Audyt skanowania
 │   ├── history.json                  # Pamięć historyczna wszystkich ocen komitetu
 │   ├── paper_portfolio.json          # Wirtualny portfel rekomendacji >= 7.5/10 vs WIG.WA / ^GSPC
-│   └── audit_due.json                # Pozycje gotowe do audytu (progi 30/90/180 dni)
+│   └── audit_due.json                # Pozycje gotowe do miesięcznego audytu (30/90/180 dni)
 ├── agents/
 │   ├── 0_macro.md                    # Agent-Makro: 5-punktowy kontekst stóp/walut/surowców
-│   ├── 1_screener.md                 # Agent-Screener: Value/Growth + filtry bonusowe
+│   ├── 1_screener.md                 # Agent-Screener: Value/Growth + filtry bonusowe + Earnings Guard
 │   ├── 2_bull.md                     # Agent-Byk: teza KUP + Peers + Rewizje EPS + Smart Money
 │   ├── 3_bear.md                     # Agent-Sceptyk: 4-punktowy Forensic Check + Smart Money
-│   ├── 4_judge.md                    # Agent-Decydent: lessons_learned.md + punktacja + paper_portfolio --add
+│   ├── 4_judge.md                    # Agent-Decydent: lessons_learned + Earnings Guard + paper_portfolio
 │   ├── 5_auditor.md                  # Agent-Audytor: rozliczenia 30/90/180d, post-mortem, aktualizacja lekcji
+│   ├── 6_sell_monitor.md             # Agent-Strażnik Tezy: monitoring wyjścia (ZŁAMANA TEZA)
 │   └── lessons_learned.md            # Pamięć samouczenia (max 15 aktywnych reguł)
 ├── prompts/
 │   ├── committee_automation.md       # Harmonogram dzienny (Pn–Pt 07:30 Europe/Warsaw)
@@ -42,31 +52,33 @@ gpw-nyse-komitet/
     └── audyt-RRRR-MM.md              # Miesięczne raporty skuteczności i Alphy
 ```
 
-## Szybki start i komendy
+## Najważniejsze komendy
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-
-# 1. Testy jednostkowe
+# Testy jednostkowe
 .venv/bin/pytest -v
 
-# 2. Kontekst makro (Agent 0) + Skaner (Agent 1)
+# 1. Strażnik Tezy (Sell-Side Monitor) — zapis własnej tezy na spółce z watchlist.json + skan
+.venv/bin/python thesis_monitor.py --set-thesis NVDA \
+  --thesis "Dominacja w infrastrukturze AI i marża brutto >70% przy wzroście przychodów >30% r/r." \
+  --triggers "marża brutto <68%; spadek marży 3 kwartały z rzędu; nagły spadek zamówień hyperscalerów"
+.venv/bin/python thesis_monitor.py
+
+# 2. Tarcza przed wynikami (Earnings Guard)
+.venv/bin/python earnings_guard.py --check NVDA
+.venv/bin/python earnings_guard.py --due
+
+# 3. Kontekst makro + Skaner + Wirtualny portfel
 .venv/bin/python macro_context.py
 .venv/bin/python screener.py
-
-# 3. Wirtualny portfel (paper trading vs WIG.WA / ^GSPC)
-.venv/bin/python paper_portfolio.py --add "MU" "NASDAQ" "Growth" 7.8 "Skrót tezy" "Główne ryzyko"
 .venv/bin/python paper_portfolio.py --evaluate
-.venv/bin/python paper_portfolio.py --mark-audited "2026-12-27_MU" 30d
 
-# 4. Pamięć historyczna i wysyłka raportu przez wtyczkę Gmail
-.venv/bin/python history_manager.py record-from-report raporty/2026-12-27.md
+# 4. Wysyłka raportu przez wtyczkę Gmail
 .venv/bin/python send_gmail.py raporty/2026-12-27.md --dry-run
 ```
 
 ## Harmonogramy `/automation` w Google Antigravity
 
 Skonfiguruj dwa zadania w zakładce **Automations**:
-1. **Dzienny komitet** (`CRON_TZ=Europe/Warsaw 30 7 * * 1-5`): [`prompts/committee_automation.md`](prompts/committee_automation.md)
+1. **Dzienny komitet + Strażnik Tezy** (`CRON_TZ=Europe/Warsaw 30 7 * * 1-5`): [`prompts/committee_automation.md`](prompts/committee_automation.md)
 2. **Miesięczny audyt i samouczenie** (`CRON_TZ=Europe/Warsaw 0 10 1 * *`): [`prompts/monthly_audit_automation.md`](prompts/monthly_audit_automation.md)
