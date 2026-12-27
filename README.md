@@ -1,11 +1,13 @@
-# GPW + NYSE/Nasdaq Komitet Inwestycyjny (v4 — 7 Agentów: Buy, Guard, Hold/Sell & Self-Learning)
+# GPW + NYSE/Nasdaq Komitet Inwestycyjny (v5 — Regime-Aware Committee: Buy, Guard, Hold/Sell & Self-Learning)
 
-Automatyczny system **7 agentów** obejmujący cały cykl inwestycyjny na GPW i NYSE/Nasdaq:
+Automatyczny system **7 agentów + silnik ilościowy** obejmujący cały cykl inwestycyjny na GPW i NYSE/Nasdaq:
+- **Detektor Reżimu Rynkowego (Krok 0):** klasyfikacja `RISK_ON` / `NEUTRAL` / `RISK_OFF` osobno dla USA (`^GSPC`) i GPW (`ETFBW20TR.WA` + spot `WIG.WA`) na bazie SMA200, VIX i US10Y (`regime_detector.py` → `data/market_regime.json`)
+- **Silnik Decyzyjny (EV / Asymetria / Kelly / Macierz Veto):** dynamiczne progi i wielkość pozycji dopasowane do aktywnego reżimu + twarda blokada `REGIME_BLOCK_GROWTH` dla spółek Growth w `RISK_OFF` (`decision_engine.py`)
 - **Makro + Selekcja + Debata (Buy-Side):** `0_macro`, `1_screener`, `2_bull`, `3_bear` (Forensic Check), `4_judge`
 - **Tarcza przed wynikami (Earnings Guard):** blokada zakupów `< 5` dni roboczych przed raportem kwartalnym + automatyczna kolejka na dzień po raporcie (`earnings_guard.py`)
 - **Strażnik Tezy (Sell-Side Monitor):** monitoring posiadanych pozycji z `watchlist.json` i `paper_portfolio.json` pod kątem złamanej tezy (`thesis_monitor.py` + `6_sell_monitor.md`)
 - **Wirtualny portfel + Miesięczne samouczenie:** rozliczanie Alphy 30/90/180d vs `WIG.WA` i `^GSPC` (`paper_portfolio.py` + `5_auditor.md` + `lessons_learned.md`)
-- **Wysyłka HTML:** pełne raporty i alerty **`🚨 ZŁAMANA TEZA`** przez **wtyczkę Gmail** (`send_gmail.py`)
+- **Wysyłka HTML:** pełne raporty z nagłówkiem reżimu i alerty **`🚨 ZŁAMANA TEZA`** przez **wtyczkę Gmail** (`send_gmail.py`)
 
 ## Architektura projektu
 
@@ -13,6 +15,8 @@ Automatyczny system **7 agentów** obejmujący cały cykl inwestycyjny na GPW i 
 gpw-nyse-komitet/
 ├── .env.example                      # Opcjonalne nadpisania (GMAIL_TO, prefiks tematu)
 ├── watchlist.json                    # Portfel / obserwowani (obsługuje `thesis` + `invalidation_triggers`)
+├── regime_detector.py                # Krok 0: detektor reżimu USA/GPW (SMA200, VIX, US10Y) -> data/market_regime.json
+├── decision_engine.py                # Silnik decyzyjny: dynamiczne progi EV/Asymetrii, ułamkowy Kelly, Macierz Veto
 ├── macro_context.py                  # Agent 0: stopy, waluty, surowce, VIX -> data/macro_context.json
 ├── screener.py                       # Agent 1: skaner GPW + NYSE/Nasdaq + kolejka po wynikach
 ├── enrichment.py                     # Smart Money, Peers, Rewizje EPS, Forensic Check, Earnings Guard
@@ -25,6 +29,7 @@ gpw-nyse-komitet/
 │   ├── exclusions.json               # Twarde wykluczenia: Chiny/HK/VIE/ADR + wczesny biotech
 │   └── universe_seed.json            # Uniwersum spółek GPW (WIG20/mWIG40/sWIG80) + USA
 ├── data/
+│   ├── market_regime.json            # Aktualny reżim USA i GPW + dynamiczne parametry decyzyjne
 │   ├── macro_context.json            # Dane makro dla Agenta 0
 │   ├── thesis_monitor.json           # Diagnostyka Strażnika Tezy dla posiadanych pozycji
 │   ├── candidates.json               # Wyjście Agenta 1 (max 3–5 wzbogaconych spółek lub [])
@@ -38,7 +43,7 @@ gpw-nyse-komitet/
 │   ├── 1_screener.md                 # Agent-Screener: Value/Growth + filtry bonusowe + Earnings Guard
 │   ├── 2_bull.md                     # Agent-Byk: teza KUP + Peers + Rewizje EPS + Smart Money
 │   ├── 3_bear.md                     # Agent-Sceptyk: 4-punktowy Forensic Check + Smart Money
-│   ├── 4_judge.md                    # Agent-Decydent: lessons_learned + Earnings Guard + paper_portfolio
+│   ├── 4_judge.md                    # Agent-Decydent: reżim + decision_engine + lessons_learned + Earnings Guard
 │   ├── 5_auditor.md                  # Agent-Audytor: rozliczenia 30/90/180d, post-mortem, aktualizacja lekcji
 │   ├── 6_sell_monitor.md             # Agent-Strażnik Tezy: monitoring wyjścia (ZŁAMANA TEZA)
 │   └── lessons_learned.md            # Pamięć samouczenia (max 15 aktywnych reguł)
@@ -57,6 +62,11 @@ gpw-nyse-komitet/
 ```bash
 # Testy jednostkowe
 .venv/bin/pytest -v
+
+# 0. Detektor Reżimu Rynkowego + Silnik Decyzyjny
+.venv/bin/python regime_detector.py
+.venv/bin/python decision_engine.py --ticker MU --market NASDAQ --type Growth \
+  --bull-upside 45 --base-upside 22 --bear-downside -14
 
 # 1. Strażnik Tezy (Sell-Side Monitor) — zapis własnej tezy na spółce z watchlist.json + skan
 .venv/bin/python thesis_monitor.py --set-thesis NVDA \
@@ -80,5 +90,5 @@ gpw-nyse-komitet/
 ## Harmonogramy `/automation` w Google Antigravity
 
 Skonfiguruj dwa zadania w zakładce **Automations**:
-1. **Dzienny komitet + Strażnik Tezy** (`CRON_TZ=Europe/Warsaw 30 7 * * 1-5`): [`prompts/committee_automation.md`](prompts/committee_automation.md)
+1. **Dzienny komitet + Reżim + Strażnik Tezy** (`CRON_TZ=Europe/Warsaw 30 7 * * 1-5`): [`prompts/committee_automation.md`](prompts/committee_automation.md)
 2. **Miesięczny audyt i samouczenie** (`CRON_TZ=Europe/Warsaw 0 10 1 * *`): [`prompts/monthly_audit_automation.md`](prompts/monthly_audit_automation.md)

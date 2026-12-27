@@ -167,9 +167,29 @@ def _inject_inline_styles(html_body: str) -> str:
             'border-radius:4px;font-weight:700;font-size:12px;">ZŁAMANA TEZA — ROZWAŻ WYJŚCIE</span>',
         ),
         (
+            "REGIME_BLOCK_GROWTH",
+            '<span style="background:#fee2e2;color:#991b1b;padding:2px 7px;'
+            'border-radius:4px;font-weight:700;font-size:12px;">REGIME_BLOCK_GROWTH</span>',
+        ),
+        (
             "Wstrzymane przed wynikami",
             '<span style="background:#fef3c7;color:#92400e;padding:2px 7px;'
             'border-radius:4px;font-weight:700;font-size:12px;">Wstrzymane przed wynikami</span>',
+        ),
+        (
+            "RISK_ON",
+            '<span style="background:#dcfce7;color:#166534;padding:1px 6px;'
+            'border-radius:4px;font-weight:700;font-size:12px;">RISK_ON</span>',
+        ),
+        (
+            "NEUTRAL",
+            '<span style="background:#fef3c7;color:#92400e;padding:1px 6px;'
+            'border-radius:4px;font-weight:700;font-size:12px;">NEUTRAL</span>',
+        ),
+        (
+            "RISK_OFF",
+            '<span style="background:#fee2e2;color:#991b1b;padding:1px 6px;'
+            'border-radius:4px;font-weight:700;font-size:12px;">RISK_OFF</span>',
         ),
         (
             "Odrzucono",

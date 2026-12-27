@@ -15,11 +15,13 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+import decision_engine
 import earnings_guard
 import enrichment
 import history_manager
 import macro_context
 import paper_portfolio
+import regime_detector
 import screener
 import send_gmail
 import thesis_monitor
@@ -528,5 +530,146 @@ def test_send_gmail_broken_thesis_and_held_badges() -> None:
     html = send_gmail.render_report_html(md)
     assert "#fee2e2" in html  # red broken-thesis badge
     assert "#fef3c7" in html  # amber earnings-guard badge
+
+
+def test_regime_detector_classification_and_metrics() -> None:
+    idx = pd.bdate_range(end="2026-12-24", periods=260)
+
+    # 1. Bullish uptrend -> RISK_ON
+    bull_series = pd.Series([100.0 + i * 0.25 for i in range(260)], index=idx)
+    bull_m = regime_detector.compute_index_metrics(bull_series, "^GSPC", "S&P 500")
+    assert bull_m["above_sma200"] is True
+    assert bull_m["drawdown_52w_pct"] == 0.0
+
+    res_on = regime_detector.classify_market_regime(bull_m, vix_current=14.8, us10y_change_30d_bps=12.0)
+    assert res_on["regime"] == "RISK_ON"
+    assert res_on["score"] == 100
+
+    # 2. Above SMA200 but elevated VIX (18-25) -> NEUTRAL
+    res_neu_vix = regime_detector.classify_market_regime(bull_m, vix_current=21.5, us10y_change_30d_bps=10.0)
+    assert res_neu_vix["regime"] == "NEUTRAL"
+
+    # 3. Above SMA200, low VIX, but US10Y spike >= +40 bps -> NEUTRAL
+    res_neu_rates = regime_detector.classify_market_regime(bull_m, vix_current=15.0, us10y_change_30d_bps=45.0)
+    assert res_neu_rates["regime"] == "NEUTRAL"
+
+    # 4. Below SMA200 + (VIX > 25 OR drawdown <= -10%) -> RISK_OFF
+    bear_vals = [150.0] * 220 + [150.0 - i * 0.8 for i in range(40)]
+    bear_series = pd.Series(bear_vals, index=idx)
+    bear_m = regime_detector.compute_index_metrics(bear_series, "ETFBW20TR.WA", "GPW")
+    assert bear_m["above_sma200"] is False
+    assert bear_m["drawdown_52w_pct"] <= -10.0
+
+    res_off = regime_detector.classify_market_regime(bear_m, vix_current=20.0, us10y_change_30d_bps=5.0)
+    assert res_off["regime"] == "RISK_OFF"
+
+    # US10Y 30d bps calculation (jump occurred 15 business days / ~21 calendar days ago)
+    tnx_vals = [4.50] * 245 + [4.95] * 15
+    tnx_m = regime_detector.compute_us10y_metrics(pd.Series(tnx_vals, index=idx))
+    assert tnx_m["yield_pct"] == 4.95
+    assert tnx_m["change_30d_bps"] == pytest.approx(45.0, abs=0.5)
+
+
+def test_decision_engine_three_regimes_growth_and_value(tmp_path: Path) -> None:
+    regime_file = tmp_path / "market_regime.json"
+
+    def write_regime(reg_us: str, reg_gpw: str) -> None:
+        regime_file.write_text(
+            json.dumps(
+                {
+                    "date": "2026-12-27",
+                    "regime_us": reg_us,
+                    "regime_gpw": reg_gpw,
+                    "global_regime": reg_us,
+                    "report_header": f"Reżim GPW: {reg_gpw} | Reżim USA: {reg_us} | VIX: 19.00 | US10Y: 4.50%",
+                    "decision_params": {
+                        "USA": regime_detector.get_decision_params(reg_us),
+                        "GPW": regime_detector.get_decision_params(reg_gpw),
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    # Same Growth stock (MU): bull=+42%, base=+18%, bear=-14% -> EV=+16.0%, Asymmetry=1.86
+    # RISK_ON (EV>=12%, Asym>=1.8): APPROVED (cap 5.0%)
+    write_regime("RISK_ON", "NEUTRAL")
+    r_on = decision_engine.evaluate_decision(
+        ticker="MU", market="NASDAQ", stock_type="Growth",
+        bull_upside_pct=42, base_upside_pct=18, bear_downside_pct=-14,
+        regime_file=regime_file,
+    )
+    assert r_on["active_regime"] == "RISK_ON"
+    assert r_on["status"] == "APPROVED"
+    assert r_on["sizing"]["recommended_position_pct"] == 5.0
+
+    # NEUTRAL (EV>=15%, Asym>=2.0): REJECTED_THRESHOLDS because Asymmetry=1.86 < 2.0
+    write_regime("NEUTRAL", "RISK_ON")
+    r_neu = decision_engine.evaluate_decision(
+        ticker="MU", market="NASDAQ", stock_type="Growth",
+        bull_upside_pct=42, base_upside_pct=18, bear_downside_pct=-14,
+        regime_file=regime_file,
+    )
+    assert r_neu["active_regime"] == "NEUTRAL"
+    assert r_neu["status"] == "REJECTED_THRESHOLDS"
+    assert r_neu["sizing"]["recommended_position_pct"] == 0.0
+
+    # RISK_OFF: Growth stock MUST be hard-rejected with REGIME_BLOCK_GROWTH even with huge EV
+    write_regime("RISK_OFF", "RISK_OFF")
+    r_off_growth = decision_engine.evaluate_decision(
+        ticker="MU", market="NASDAQ", stock_type="Growth",
+        bull_upside_pct=80, base_upside_pct=40, bear_downside_pct=-12,
+        regime_file=regime_file,
+    )
+    assert r_off_growth["active_regime"] == "RISK_OFF"
+    assert r_off_growth["status"] == "REGIME_BLOCK_GROWTH"
+    assert r_off_growth["sizing"]["recommended_position_pct"] == 0.0
+
+    # RISK_OFF: GPW Value stock with EV>=20%, Asym>=2.5 and clean Veto Matrix -> APPROVED (cap 2.5%)
+    r_off_val = decision_engine.evaluate_decision(
+        ticker="ALR.WA", market="GPW", stock_type="Value",
+        bull_upside_pct=45, base_upside_pct=25, bear_downside_pct=-12,
+        regime_file=regime_file,
+    )
+    assert r_off_val["regime_market_bucket"] == "GPW"
+    assert r_off_val["active_regime"] == "RISK_OFF"
+    assert r_off_val["metrics"]["ev_pct"] >= 20.0
+    assert r_off_val["metrics"]["asymmetry"] >= 2.5
+    assert r_off_val["status"] == "APPROVED"
+    assert r_off_val["sizing"]["recommended_position_pct"] == 2.5
+
+    # RISK_OFF Value stock failing Veto Matrix -> VETO_REJECTED
+    r_veto = decision_engine.evaluate_decision(
+        ticker="ALR.WA", market="GPW", stock_type="Value",
+        bull_upside_pct=45, base_upside_pct=25, bear_downside_pct=-12,
+        regime_file=regime_file,
+        veto_flags=["Dywidenda wypłacana z długu (FCF Payout > 150%)"],
+    )
+    assert r_veto["status"] == "VETO_REJECTED"
+    assert r_veto["sizing"]["recommended_position_pct"] == 0.0
+
+
+def test_decision_engine_stdout_and_gmail_regime_badges() -> None:
+    res = decision_engine.evaluate_decision(
+        ticker="PKO.WA", market="GPW", stock_type="Value",
+        bull_upside_pct=35, base_upside_pct=18, bear_downside_pct=-10,
+        override_regime="NEUTRAL",
+    )
+    out = decision_engine.format_stdout_summary(res)
+    assert "NEUTRAL" in out
+    assert "EV >= 15.0%" in out
+    assert "Asymetria >= 2.0" in out
+    assert "cap 3.5%" in out
+
+    md = (
+        "# Raport\n\n"
+        "> Reżim GPW: NEUTRAL | Reżim USA: RISK_OFF | VIX: 26.4 | US10Y: 4.90%\n\n"
+        "| Ticker | Werdykt |\n|---|---|\n"
+        "| **NVDA** | REGIME_BLOCK_GROWTH |\n"
+    )
+    html = send_gmail.render_report_html(md)
+    assert "REGIME_BLOCK_GROWTH" in html and "#fee2e2" in html
+    assert "#fef3c7" in html  # NEUTRAL amber badge
+
 
 

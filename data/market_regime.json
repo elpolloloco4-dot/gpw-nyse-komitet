@@ -1,0 +1,119 @@
+{
+  "date": "2026-12-27",
+  "generated_at_utc": "2026-12-27T20:11:26.692092+00:00",
+  "generated_at_warsaw": "2026-12-27 21:11 CET",
+  "regime_us": "RISK_ON",
+  "regime_gpw": "RISK_ON",
+  "global_regime": "RISK_ON",
+  "report_header": "Reżim GPW: RISK_ON | Reżim USA: RISK_ON | VIX: 14.82 | US10Y: 5.03% (+12.4 pb/30d)",
+  "classification": {
+    "USA": {
+      "regime": "RISK_ON",
+      "label": "Hossa",
+      "score": 100,
+      "score_breakdown": {
+        "trend_sma200": 40,
+        "drawdown_52w": 20,
+        "vix": 25,
+        "us10y_shock": 15
+      },
+      "reasons": [
+        "Indeks nad SMA200 (+0.54%)",
+        "Dystans od 52wH: -4.96%",
+        "Niska zmienność VIX (14.82 < 18)",
+        "Stabilny US10Y (+12.4 pb / 30d < +40 pb)"
+      ]
+    },
+    "GPW": {
+      "regime": "RISK_ON",
+      "label": "Hossa",
+      "score": 100,
+      "score_breakdown": {
+        "trend_sma200": 40,
+        "drawdown_52w": 20,
+        "vix": 25,
+        "us10y_shock": 15
+      },
+      "reasons": [
+        "Indeks nad SMA200 (+8.30%)",
+        "Dystans od 52wH: -4.13%",
+        "Niska zmienność VIX (14.82 < 18)",
+        "Stabilny US10Y (+12.4 pb / 30d < +40 pb)"
+      ]
+    }
+  },
+  "metrics": {
+    "sp500": {
+      "ticker": "^GSPC",
+      "label": "S&P 500",
+      "date": "2026-12-24",
+      "sessions_analyzed": 400,
+      "close": 7430.93,
+      "sma200": 7391.33,
+      "vs_sma200_pct": 0.54,
+      "above_sma200": true,
+      "high_52w": 7818.93,
+      "drawdown_52w_pct": -4.96,
+      "change_30d_pct": 3.19
+    },
+    "gpw": {
+      "ticker": "ETFBW20TR.WA",
+      "label": "Beta ETF WIG20TR (proxy GPW w PLN)",
+      "date": "2026-12-23",
+      "sessions_analyzed": 400,
+      "close": 85.55,
+      "sma200": 78.99,
+      "vs_sma200_pct": 8.3,
+      "above_sma200": true,
+      "high_52w": 89.24,
+      "drawdown_52w_pct": -4.13,
+      "change_30d_pct": -1.1
+    },
+    "wig_spot": {
+      "ticker": "WIG.WA",
+      "close": 157630.48,
+      "high_52w": 157821.5,
+      "drawdown_52w_pct": -0.12,
+      "note": "Odczyt punktowy (Yahoo zwraca 1 sesję dla WIG.WA; SMA200 liczone z ETFBW20TR.WA)."
+    },
+    "vix": {
+      "ticker": "^VIX",
+      "date": "2026-12-24",
+      "current": 14.82,
+      "sma20": 20.76
+    },
+    "us10y": {
+      "ticker": "^TNX",
+      "date": "2026-12-24",
+      "yield_pct": 5.028,
+      "yield_30d_ago_pct": 4.904,
+      "change_30d_bps": 12.4
+    }
+  },
+  "decision_params": {
+    "USA": {
+      "label": "Hossa",
+      "min_ev_pct": 12.0,
+      "min_asymmetry": 1.8,
+      "kelly_multiplier": 0.25,
+      "max_position_pct": 5.0,
+      "allowed_types": [
+        "Value",
+        "Growth"
+      ],
+      "block_growth": false
+    },
+    "GPW": {
+      "label": "Hossa",
+      "min_ev_pct": 12.0,
+      "min_asymmetry": 1.8,
+      "kelly_multiplier": 0.25,
+      "max_position_pct": 5.0,
+      "allowed_types": [
+        "Value",
+        "Growth"
+      ],
+      "block_growth": false
+    }
+  }
+}
