@@ -1,18 +1,23 @@
-"""Unit tests for gpw-nyse-komitet screener and Gmail plugin report sender."""
+"""Unit tests for gpw-nyse-komitet (screener, enrichment, macro, history, Gmail sender)."""
 
 from __future__ import annotations
 
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pandas as pd
 import pytest
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+import enrichment
+import history_manager
+import macro_context
 import screener
 import send_gmail
 
@@ -132,6 +137,147 @@ def test_select_top_candidates_balanced() -> None:
     assert {"A.WA", "B.WA", "AAA", "BBB", "CCC"} == tickers
 
 
+def test_peer_comparison_discount_and_margin() -> None:
+    cand = {
+        "ticker": "NVDA",
+        "market_bucket": "USA",
+        "sector": "Technology",
+        "industry": "Semiconductors",
+        "market_cap_mln": 3_400_000,
+        "pe_trailing": 15.0,
+        "pe_forward": 9.0,
+        "operating_margin_pct": 62.0,
+    }
+    peers = [
+        {"ticker": "AMD", "name": "AMD", "market_bucket": "USA", "sector": "Technology", "industry": "Semiconductors", "market_cap_mln": 250_000, "pe_trailing": 30.0, "pe_forward": 22.0, "operating_margin_pct": 25.0, "revenue_growth_yoy_pct": 20.0},
+        {"ticker": "AVGO", "name": "Broadcom", "market_bucket": "USA", "sector": "Technology", "industry": "Semiconductors", "market_cap_mln": 1_000_000, "pe_trailing": 35.0, "pe_forward": 24.0, "operating_margin_pct": 40.0, "revenue_growth_yoy_pct": 28.0},
+        {"ticker": "QCOM", "name": "Qualcomm", "market_bucket": "USA", "sector": "Technology", "industry": "Semiconductors", "market_cap_mln": 180_000, "pe_trailing": 20.0, "pe_forward": 16.0, "operating_margin_pct": 30.0, "revenue_growth_yoy_pct": 12.0},
+    ]
+    res = enrichment.build_peer_comparison(cand, peers)
+    assert res["scope"] == "industry:Semiconductors"
+    assert res["peer_median_pe_trailing"] == 30.0
+    assert res["pe_vs_peers_pct"] == -50.0
+    assert res["operating_margin_spread_pp"] == 32.0
+    assert len(res["closest_peers"]) == 3
+
+
+def test_forensic_balance_sheet_red_flags() -> None:
+    cf = pd.DataFrame(
+        {
+            "2026": [400.0, 200.0, -300.0, 150.0],
+            "2025": [700.0, 450.0, -250.0, 100.0],
+        },
+        index=["Operating Cash Flow", "Free Cash Flow", "Cash Dividends Paid", "Stock Based Compensation"],
+    )
+    inc = pd.DataFrame(
+        {
+            "2026": [800.0, 110.0],
+            "2025": [600.0, 100.0],
+        },
+        index=["Net Income", "Diluted Average Shares"],
+    )
+    bs = pd.DataFrame(
+        {
+            "2026": [600.0, 1200.0, 300.0],
+            "2025": [200.0, 1000.0, 500.0],
+        },
+        index=["Current Debt And Capital Lease Obligation", "Total Debt", "Cash And Cash Equivalents"],
+    )
+    res = enrichment.compute_forensic_checks(
+        MagicMock(),
+        info={"totalRevenue": 2000.0},
+        cashflow=cf,
+        balance_sheet=bs,
+        income_stmt=inc,
+    )
+    assert res["status"] == "RED_FLAG"
+    assert res["ocf_to_net_income_ratio"] == 0.5
+    assert res["ni_growing_while_ocf_falling"] is True
+    assert res["fcf_payout_ratio_pct"] == 150.0
+    assert res["share_dilution_yoy_pct"] == 10.0
+    assert res["sbc_to_ocf_pct"] == 37.5
+    assert res["current_debt_to_cash_ratio"] == 2.0
+    assert len(res["red_flags"]) >= 4
+
+
+def test_us_smart_money_and_score_adjustments() -> None:
+    mock_tk = MagicMock()
+    recent_date = datetime.now(timezone.utc)
+    mock_tk.insider_transactions = pd.DataFrame(
+        [
+            {"Start Date": recent_date, "Text": "Sale at price 150", "Transaction": "Sale", "Value": 3_500_000, "Shares": 23000, "Insider": "Jane CEO", "Position": "CEO"},
+        ]
+    )
+    sm = enrichment.fetch_us_smart_money(
+        mock_tk,
+        info={"shortPercentOfFloat": 0.125, "shortRatio": 4.2, "heldPercentInsiders": 0.03, "heldPercentInstitutions": 0.72},
+    )
+    assert sm["short_percent_of_float"] == 12.5
+    assert any(f.startswith("high_short_interest") for f in sm["flags"])
+    assert any(f.startswith("heavy_insider_selling_90d") for f in sm["flags"])
+
+    adjusted = screener.apply_enrichment_score_adjustments(
+        {
+            "ticker": "TEST",
+            "score": 80.0,
+            "smart_money": sm,
+            "peer_comparison": {"pe_vs_peers_pct": -25.0},
+            "analyst_revisions": {"signal": "positive_revisions"},
+            "forensic_check": {"status": "RED_FLAG"},
+        }
+    )
+    # 80 - 3.0 (selling) - 2.5 (short) + 3.0 (peer discount) + 3.0 (rev up) - 3.0 (forensic) = 77.5
+    assert adjusted["score"] == 77.5
+    assert len(adjusted["score_adjustments"]) == 5
+
+
+def test_macro_sector_implications() -> None:
+    signals = macro_context.derive_sector_implications(
+        {
+            "us10y": {"last": 5.02, "change_30d_bps": 25.0},
+            "eurpln": {"last": 4.25, "change_30d_pct": -2.1},
+            "usdpln": {"last": 3.95, "change_30d_pct": -1.8},
+            "brent": {"last": 88.0, "change_30d_pct": 10.5},
+            "copper": {"last": 5.50, "change_30d_pct": 6.2},
+            "vix": {"last": 14.8},
+        }
+    )
+    joined = " ".join(signals)
+    assert "REIT" in joined
+    assert "eksporterów GPW" in joined
+    assert "KGHM" in joined
+    assert "risk-on" in joined
+
+
+def test_history_manager_upsert_lookup_and_report_parse(tmp_path: Path) -> None:
+    hist_file = tmp_path / "history.json"
+    history_manager.upsert_record(
+        {
+            "date": "2026-12-10",
+            "ticker": "ALR.WA",
+            "name": "Alior Bank",
+            "market": "GPW",
+            "path": "Value",
+            "price": 135.0,
+            "currency": "PLN",
+            "score": 6.5,
+            "verdict": "Odrzucono",
+            "reason": "Zbyt wysoka wycena przed korektą",
+        },
+        path=hist_file,
+    )
+    ctx = history_manager.get_ticker_history_context("ALR.WA", current_price=121.5, path=hist_file)
+    assert ctx is not None
+    assert ctx["last_score"] == 6.5
+    assert ctx["price_change_since_last_review_pct"] == -10.0
+
+    # Parse actual 2026-12-27 report
+    parsed = history_manager.parse_report_verdicts(ROOT_DIR / "raporty" / "2026-12-27.md")
+    assert len(parsed) == 5
+    tickers = {r["ticker"] for r in parsed}
+    assert {"MU", "NVDA", "ALR.WA", "WAS.WA", "LYB"} == tickers
+
+
 def test_send_gmail_subject_html_and_cli_invocation() -> None:
     sample_md = (
         "# Raport\n\n"
@@ -145,7 +291,7 @@ def test_send_gmail_subject_html_and_cli_invocation() -> None:
 
     html = send_gmail.render_report_html(sample_md)
     assert "border-collapse:collapse" in html
-    assert "#dcfce7" in html  # green badge for PRZECHODZI
+    assert "#dcfce7" in html
 
     mock_sendas = MagicMock(
         returncode=0,

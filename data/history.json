@@ -1,0 +1,62 @@
+[
+  {
+    "date": "2026-12-27",
+    "ticker": "ALR.WA",
+    "name": "Alior Bank S.A.",
+    "market": "GPW",
+    "path": "Value",
+    "price": 124.0,
+    "currency": "PLN",
+    "score": 7.0,
+    "verdict": "Odrzucono",
+    "reason": "ROE 14,9% i solidne bufory sektora, ale spadek EPS -15,9% r/r; P/E 8,4×, Fwd 7,1×, dywidenda 7,2% po -13,7% spadku"
+  },
+  {
+    "date": "2026-12-27",
+    "ticker": "LYB",
+    "name": "LyondellBasell Industries NV",
+    "market": "NYSE",
+    "path": "Value",
+    "price": 47.13,
+    "currency": "USD",
+    "score": 6.0,
+    "verdict": "Odrzucono",
+    "reason": "mocny cash flow w Q3 i spłata 500 mln EUR długu, ale D/E 1,205 i historia CreditWatch; tanie Fwd P/E 7,5× i 5,86% dywidendy, ale zyski cykliczne bywają pułapką"
+  },
+  {
+    "date": "2026-12-27",
+    "ticker": "MU",
+    "name": "Micron Technology, Inc.",
+    "market": "NASDAQ",
+    "path": "Growth",
+    "price": 760.19,
+    "currency": "USD",
+    "score": 7.8,
+    "verdict": "PRZECHODZI",
+    "reason": "119 mld USD gotówki, D/E 0,026, 47,3 mld USD FCF, 172 mld USD kontraktów *take-or-pay*; Fwd P/E 3,69× i PEG 0,09 dają duży bufor, choć kurs po +20,7% w 30d i w szczycie marż"
+  },
+  {
+    "date": "2026-12-27",
+    "ticker": "NVDA",
+    "name": "NVIDIA Corporation",
+    "market": "NASDAQ",
+    "path": "Growth",
+    "price": 141.83,
+    "currency": "USD",
+    "score": 7.7,
+    "verdict": "PRZECHODZI",
+    "reason": "115,8 mld USD przychodów kwartalnie, 74,9% marży brutto, 77,3 mld USD FCF, D/E 0,145; Fwd P/E 8,5× i PEG 0,16 po -8,6% spadku w 30d już w dużej mierze dyskontują ryzyko Chin"
+  },
+  {
+    "date": "2026-12-27",
+    "ticker": "WAS.WA",
+    "name": "Wasko S.A.",
+    "market": "GPW",
+    "path": "Growth",
+    "price": 12.1,
+    "currency": "PLN",
+    "score": 6.3,
+    "verdict": "Odrzucono",
+    "reason": "skok przychodów, mocny OCF 80,6 mln PLN po 9M, niski dług; P/E 11,8× jest rozsądne, ale po +503% YTD i +30% w 30 dni brakuje bezpiecznego punktu wejścia"
+  }
+]

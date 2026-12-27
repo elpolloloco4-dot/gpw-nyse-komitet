@@ -37,6 +37,9 @@ import pandas as pd
 import yfinance as yf
 from yfinance import EquityQuery
 
+import enrichment
+import history_manager
+
 ROOT_DIR = Path(__file__).resolve().parent
 WARSAW_TZ = ZoneInfo("Europe/Warsaw")
 
@@ -566,22 +569,41 @@ def evaluate_ticker(
         price = float(price_raw)
         avg_vol = float(info.get("averageVolume") or info.get("averageDailyVolume10Day") or 0)
         avg_turnover = price * avg_vol
+        op_margin_raw = info.get("operatingMargins")
+        op_margin_pct = round(float(op_margin_raw) * 100.0, 1) if op_margin_raw is not None else None
+        snapshot: dict[str, Any] = {
+            "ticker": ticker,
+            "name": info.get("shortName") or info.get("longName") or ticker,
+            "market_bucket": market,
+            "sector": info.get("sector"),
+            "industry": info.get("industry"),
+            "market_cap_mln": round(mcap_f / 1_000_000, 1),
+            "pe_trailing": round(float(info["trailingPE"]), 2) if info.get("trailingPE") else None,
+            "pe_forward": round(float(info["forwardPE"]), 2) if info.get("forwardPE") else None,
+            "operating_margin_pct": op_margin_pct,
+            "revenue_growth_yoy_pct": (
+                round(float(info["revenueGrowth"]) * 100.0, 1)
+                if info.get("revenueGrowth") is not None
+                else None
+            ),
+        }
+
         if market == "GPW" and index_group == "gpw_other_liquid" and avg_turnover < MIN_GPW_NONINDEX_TURNOVER_PLN:
-            return {"status": "fail", "reason": "low_gpw_liquidity", "ticker": ticker}
+            return {"status": "fail", "reason": "low_gpw_liquidity", "ticker": ticker, "snapshot": snapshot}
 
         # 4. Pre-check fundamentals BEFORE downloading 2-month price history (huge speedup!)
         value_pre_ok, _, _ = passes_value_fundamentals(market, info, price)
         gro_res = evaluate_growth_path(info)
 
         if not value_pre_ok and not gro_res:
-            return {"status": "fail", "reason": "failed_value_and_growth", "ticker": ticker}
+            return {"status": "fail", "reason": "failed_value_and_growth", "ticker": ticker, "snapshot": snapshot}
 
         # Only fetch 30-day price history for fundamental qualifiers
         change_30d_pct = fetch_30d_change_pct(tk)
         val_res = evaluate_value_path(market, info, price, change_30d_pct) if value_pre_ok else None
 
         if not val_res and not gro_res:
-            return {"status": "fail", "reason": "value_no_dip_signal", "ticker": ticker}
+            return {"status": "fail", "reason": "value_no_dip_signal", "ticker": ticker, "snapshot": snapshot}
 
         matched_paths: list[str] = []
         if val_res:
@@ -627,6 +649,7 @@ def evaluate_ticker(
             "market_cap_mln": round(mcap_f / 1_000_000, 1),
             "pe_trailing": round(float(info["trailingPE"]), 2) if info.get("trailingPE") else None,
             "pe_forward": round(float(info["forwardPE"]), 2) if info.get("forwardPE") else None,
+            "operating_margin_pct": op_margin_pct,
             "dividend_yield_pct": div_yield,
             "revenue_growth_yoy_pct": (
                 round(float(info["revenueGrowth"]) * 100.0, 1)
@@ -653,9 +676,54 @@ def evaluate_ticker(
             "score": composite_score,
             "yahoo_url": f"https://finance.yahoo.com/quote/{ticker}",
         }
-        return {"status": "pass", "candidate": candidate}
+        return {"status": "pass", "candidate": candidate, "snapshot": snapshot}
     except Exception as exc:
         return {"status": "error", "reason": str(exc)[:120], "ticker": ticker}
+
+
+def apply_enrichment_score_adjustments(candidate: dict[str, Any]) -> dict[str, Any]:
+    """Apply transparent Smart Money, Peer Valuation, Analyst Revisions, and Forensic score deltas."""
+    delta = 0.0
+    notes: list[str] = []
+
+    sm = candidate.get("smart_money") or {}
+    sm_flags = sm.get("flags") or []
+    if any(f.startswith("insider_buying_90d") for f in sm_flags):
+        delta += 4.0
+        notes.append("+4.0 Smart Money: zakupy insiderów 90d")
+    if any(f.startswith("heavy_insider_selling_90d") for f in sm_flags):
+        delta -= 3.0
+        notes.append("-3.0 Smart Money: nasilona sprzedaż insiderów 90d")
+    if any(f.startswith("high_short_interest") or f.startswith("knf_active_short_positions") for f in sm_flags):
+        delta -= 2.5
+        notes.append("-2.5 Smart Money: wysoka krótka sprzedaż")
+
+    peers = candidate.get("peer_comparison") or {}
+    pe_vs_peers = peers.get("pe_vs_peers_pct")
+    if pe_vs_peers is not None and pe_vs_peers <= -20.0:
+        delta += 3.0
+        notes.append(f"+3.0 Peers: dyskonto P/E {pe_vs_peers:.1f}% do branży")
+
+    revs = candidate.get("analyst_revisions") or {}
+    if revs.get("signal") == "positive_revisions":
+        delta += 3.0
+        notes.append("+3.0 Rewizje EPS w górę (30d)")
+    elif revs.get("signal") == "negative_revisions":
+        delta -= 3.0
+        notes.append("-3.0 Rewizje EPS w dół (30d)")
+
+    forensic = candidate.get("forensic_check") or {}
+    if forensic.get("status") == "RED_FLAG":
+        delta -= 3.0
+        notes.append("-3.0 Forensic: liczne czerwone flagi bilansowe")
+
+    base_score = float(candidate.get("score") or 0.0)
+    adjusted = round(max(0.0, min(100.0, base_score + delta)), 2)
+    updated = dict(candidate)
+    updated["base_score"] = base_score
+    updated["score_adjustments"] = notes
+    updated["score"] = adjusted
+    return updated
 
 
 def select_top_candidates(
@@ -699,7 +767,7 @@ def select_top_candidates(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Agent 1 Screener: GPW + NYSE/Nasdaq Value/Dividend & Growth"
+        description="Agent 1 Screener: GPW + NYSE/Nasdaq Value/Dividend & Growth + Enrichment"
     )
     parser.add_argument(
         "--max-candidates",
@@ -718,10 +786,16 @@ def main() -> None:
         action="store_true",
         help="Scan only watchlist + universe_seed.json (faster)",
     )
+    parser.add_argument(
+        "--skip-enrichment",
+        action="store_true",
+        help="Skip Smart Money / Revisions / Forensic enrichment step",
+    )
     args = parser.parse_args()
 
     now_utc = datetime.now(timezone.utc)
     now_pl = now_utc.astimezone(WARSAW_TZ)
+    today_str = now_pl.strftime("%Y-%m-%d")
 
     exclusions = load_json(ROOT_DIR / "config" / "exclusions.json")
     universe = load_json(ROOT_DIR / "config" / "universe_seed.json")
@@ -765,6 +839,7 @@ def main() -> None:
     )
 
     passed: list[dict[str, Any]] = []
+    universe_snapshots: list[dict[str, Any]] = []
     excluded_china: list[dict[str, Any]] = []
     excluded_biotech: list[dict[str, Any]] = []
     fail_counts: dict[str, int] = {}
@@ -788,6 +863,8 @@ def main() -> None:
             if done_count % 100 == 0:
                 logger.info("Progress: %d / %d scanned (%d passed)...", done_count, len(all_tickers), len(passed))
             res = fut.result()
+            if res.get("snapshot"):
+                universe_snapshots.append(res["snapshot"])
             st = res["status"]
             if st == "pass":
                 passed.append(res["candidate"])
@@ -805,7 +882,32 @@ def main() -> None:
                 reason_key = str(res.get("reason", "other")).split(":")[0]
                 fail_counts[reason_key] = fail_counts.get(reason_key, 0) + 1
 
-    top_candidates = select_top_candidates(passed, max_candidates=args.max_candidates)
+    # Enrich top shortlist with Smart Money, Peer Comparison, Analyst Revisions, Forensic Check & History
+    shortlist_size = max(10, args.max_candidates * 2)
+    shortlist = select_top_candidates(passed, max_candidates=shortlist_size)
+
+    if shortlist and not args.skip_enrichment:
+        logger.info("Enriching top %d shortlisted candidates (Smart Money, Peers, Revisions, Forensic, History)...", len(shortlist))
+        has_gpw = any(c["market_bucket"] == "GPW" for c in shortlist)
+        knf_registry = enrichment.fetch_knf_short_registry() if has_gpw else None
+
+        enriched_shortlist: list[dict[str, Any]] = []
+        for cand in shortlist:
+            hist_ctx = history_manager.get_ticker_history_context(
+                cand["ticker"],
+                current_price=cand.get("price"),
+                exclude_date=today_str,
+            )
+            enr = enrichment.enrich_candidate(
+                cand,
+                universe_snapshots=universe_snapshots,
+                knf_registry=knf_registry,
+                history_entry=hist_ctx,
+            )
+            enriched_shortlist.append(apply_enrichment_score_adjustments(enr))
+        top_candidates = select_top_candidates(enriched_shortlist, max_candidates=args.max_candidates)
+    else:
+        top_candidates = select_top_candidates(passed, max_candidates=args.max_candidates)
 
     out_dir = ROOT_DIR / "data"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -820,12 +922,21 @@ def main() -> None:
         "generated_at_utc": now_utc.isoformat(),
         "generated_at_warsaw": now_pl.strftime("%Y-%m-%d %H:%M %Z"),
         "scanned_total": len(all_tickers),
+        "peer_universe_snapshots": len(universe_snapshots),
         "passed_total": len(passed),
         "passed_value": sum(1 for c in passed if "Value" in c["matched_paths"]),
         "passed_growth": sum(1 for c in passed if "Growth" in c["matched_paths"]),
+        "shortlist_enriched": len(shortlist) if not args.skip_enrichment else 0,
         "selected_count": len(top_candidates),
         "selected_tickers": [
-            {"ticker": c["ticker"], "market": c["market"], "path": c["path"], "score": c["score"]}
+            {
+                "ticker": c["ticker"],
+                "market": c["market"],
+                "path": c["path"],
+                "score": c["score"],
+                "forensic_status": (c.get("forensic_check") or {}).get("status"),
+                "revisions_signal": (c.get("analyst_revisions") or {}).get("signal"),
+            }
             for c in top_candidates
         ],
         "excluded_china_hk_vie_count": len(excluded_china),
@@ -842,18 +953,21 @@ def main() -> None:
 
     logger.info(
         "Done! Passed: %d (Value: %d, Growth: %d) -> Selected: %d | "
-        "Excluded China/HK/VIE: %d, Early Biotech: %d | Errors: %d",
+        "Peer snapshots: %d | Excluded China/HK/VIE: %d, Early Biotech: %d | Errors: %d",
         len(passed),
         audit_payload["passed_value"],
         audit_payload["passed_growth"],
         len(top_candidates),
+        len(universe_snapshots),
         len(excluded_china),
         len(excluded_biotech),
         errors,
     )
     for c in top_candidates:
+        fc = (c.get("forensic_check") or {}).get("status", "-")
+        rv = (c.get("analyst_revisions") or {}).get("signal", "-")
         logger.info(
-            "  * %-8s | %-6s | %-12s | Price: %s %s (30d: %s%%) | Score: %s",
+            "  * %-8s | %-6s | %-12s | Price: %s %s (30d: %s%%) | Score: %s | Forensic: %s | Rev: %s",
             c["ticker"],
             c["market"],
             c["path"],
@@ -861,6 +975,8 @@ def main() -> None:
             c.get("currency") or "",
             c["change_30d_pct"],
             c["score"],
+            fc,
+            rv,
         )
 
 

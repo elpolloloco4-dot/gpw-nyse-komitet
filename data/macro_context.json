@@ -1,0 +1,112 @@
+{
+  "generated_at_utc": "2026-12-27T11:03:11.818339+00:00",
+  "generated_at_warsaw": "2026-12-27 12:03 CET",
+  "indicators": {
+    "us10y": {
+      "ticker": "^TNX",
+      "label": "US 10Y Treasury Yield (%)",
+      "group": "rates",
+      "last": 5.028,
+      "date": "2026-12-24",
+      "change_5d_bps": 5.7,
+      "change_30d_bps": 12.4
+    },
+    "eurpln": {
+      "ticker": "EURPLN=X",
+      "label": "EUR/PLN",
+      "group": "fx",
+      "last": 4.428,
+      "date": "2026-12-24",
+      "change_5d_pct": -0.79,
+      "change_30d_pct": -0.25
+    },
+    "usdpln": {
+      "ticker": "USDPLN=X",
+      "label": "USD/PLN",
+      "group": "fx",
+      "last": 4.123,
+      "date": "2026-12-26",
+      "change_5d_pct": -0.49,
+      "change_30d_pct": 1.24
+    },
+    "brent": {
+      "ticker": "BZ=F",
+      "label": "Ropa Brent (USD/bbl)",
+      "group": "commodities",
+      "last": 87.94,
+      "date": "2026-12-24",
+      "change_5d_pct": -1.92,
+      "change_30d_pct": -3.79
+    },
+    "natgas": {
+      "ticker": "NG=F",
+      "label": "Gaz ziemny Henry Hub (USD)",
+      "group": "commodities",
+      "last": 3.126,
+      "date": "2026-12-24",
+      "change_5d_pct": -13.34,
+      "change_30d_pct": -5.93
+    },
+    "copper": {
+      "ticker": "HG=F",
+      "label": "Miedź COMEX (USD/lb)",
+      "group": "commodities",
+      "last": 5.512,
+      "date": "2026-12-24",
+      "change_5d_pct": 1.87,
+      "change_30d_pct": 2.8
+    },
+    "gold": {
+      "ticker": "GC=F",
+      "label": "Złoto (USD/oz)",
+      "group": "commodities",
+      "last": 3651.5,
+      "date": "2026-12-24",
+      "change_5d_pct": -2.23,
+      "change_30d_pct": 2.52
+    },
+    "sp500": {
+      "ticker": "^GSPC",
+      "label": "S&P 500",
+      "group": "equities",
+      "last": 7430.93,
+      "date": "2026-12-24",
+      "change_5d_pct": 3.26,
+      "change_30d_pct": 3.19
+    },
+    "nasdaq100": {
+      "ticker": "^NDX",
+      "label": "Nasdaq 100",
+      "group": "equities",
+      "last": 28003.51,
+      "date": "2026-12-24",
+      "change_5d_pct": 2.18,
+      "change_30d_pct": 6.83
+    },
+    "epol": {
+      "ticker": "EPOL",
+      "label": "iShares MSCI Poland ETF (proxy GPW)",
+      "group": "equities",
+      "last": 40.57,
+      "date": "2026-12-24",
+      "change_5d_pct": 3.63,
+      "change_30d_pct": 0.74
+    },
+    "vix": {
+      "ticker": "^VIX",
+      "label": "VIX (indeks strachu)",
+      "group": "sentiment",
+      "last": 14.82,
+      "date": "2026-12-24",
+      "change_5d_pct": -27.28,
+      "change_30d_pct": -43.78
+    }
+  },
+  "pl10y_available": false,
+  "sector_implications": [
+    "STOPY USA (US10Y 5.03%, +12 pb/30d): podwyższony koszt kapitału — premiowane spółki z niskim długiem i silnym FCF.",
+    "WALUTY GPW (EUR/PLN 4.428 [-0.2%/30d], USD/PLN 4.123 [+1.2%/30d]): stabilny kurs PLN — ograniczony wpływ walutowy na wyniki eksporterów i importerów GPW.",
+    "SUROWCE (Brent $87.9 (-3.8%/30d), Miedź $5.51 (+2.8%/30d)): umiarkowane ruchy surowcowe.",
+    "ZMIENNOŚĆ (VIX 14.82): spokojny rynek (risk-on)."
+  ]
+}
