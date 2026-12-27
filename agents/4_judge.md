@@ -31,7 +31,7 @@ wymuszaj rekomendacji, jeśli ryzyko przewyższa potencjał.
 ## WIRTUALNY PORTFEL (`paper_portfolio.py`) — OBOWIĄZKOWE DLA OCEN ≥ 7.5/10
 - Dla **każdej spółki z oceną 7.5/10 lub wyższą** automatycznie wywołaj po wydaniu werdyktu:
   ```bash
-  .venv/bin/python paper_portfolio.py --add "<ticker>" "<rynek>" "<typ>" <ocena> "<teza_skrot>" "<glowne_ryzyko>"
+  .venv/bin/python paper_portfolio.py --add '<ticker>' '<rynek>' '<typ>' <ocena> '<teza_skrot>' '<glowne_ryzyko>'
   ```
   (skrypt sam pobiera aktualną cenę spółki i benchmarku `WIG.WA` / `^GSPC` oraz chroni przed duplikatami w oknie 14 dni).
 
