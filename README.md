@@ -1,48 +1,48 @@
-# GPW + NYSE/Nasdaq Komitet Inwestycyjny (v2 — 5 Agentów)
+# GPW + NYSE/Nasdaq Komitet Inwestycyjny (v3 — 6 Agentów + Paper Portfolio)
 
-Automatyczny system **5 agentów** do wyszukiwania okazji inwestycyjnych (**Value / Dywidenda** oraz **Growth**) na GPW i NYSE/Nasdaq, wzbogacony o kontekst makro, sygnały Smart Money, porównanie z branżą, rewizje EPS, audyt bilansu (*Forensic Check*), pamięć historyczną komitetu oraz wysyłkę pełnego dziennego raportu HTML przez **wtyczkę Gmail**.
+Automatyczny system **6 agentów** do wyszukiwania okazji inwestycyjnych (**Value / Dywidenda** oraz **Growth**) na GPW i NYSE/Nasdaq — z kontekstem makro, sygnałami Smart Money, porównaniem z branżą, rewizjami EPS, audytem bilansu (*Forensic Check*), pamięcią historyczną, **wirtualnym portfelem (paper trading)**, **miesięczną pętlą samouczenia (`Agent-Audytor` + `lessons_learned.md`)** oraz wysyłką pełnych raportów HTML przez **wtyczkę Gmail**.
 
 ## Architektura projektu
 
 ```text
 gpw-nyse-komitet/
-├── .env.example                # Opcjonalne nadpisania (GMAIL_TO, prefiks tematu)
-├── watchlist.json              # Twój portfel / obserwowane spółki (53 spółki GPW + USA)
-├── macro_context.py            # Agent 0: pobiera stopy, waluty, surowce, VIX -> data/macro_context.json
-├── screener.py                 # Agent 1: skaner GPW + NYSE/Nasdaq (Value + Growth + bonusy)
-├── enrichment.py               # Moduł wzbogacania: Smart Money, Peers, Rewizje EPS, Forensic Check
-├── history_manager.py          # Pamięć historyczna komitetu (data/history.json)
-├── send_gmail.py               # Wysyłka pełnego raportu HTML przez wtyczkę Gmail (`gmail` CLI)
+├── .env.example                      # Opcjonalne nadpisania (GMAIL_TO, prefiks tematu)
+├── watchlist.json                    # Twój portfel / obserwowane spółki (53 spółki GPW + USA)
+├── macro_context.py                  # Agent 0: stopy, waluty, surowce, VIX -> data/macro_context.json
+├── screener.py                       # Agent 1: skaner GPW + NYSE/Nasdaq (Value + Growth + bonusy)
+├── enrichment.py                     # Wzbogacanie: Smart Money, Peers, Rewizje EPS, Forensic Check
+├── history_manager.py                # Pamięć historyczna wszystkich ocen (data/history.json)
+├── paper_portfolio.py                # Wirtualny portfel (--add / --evaluate / --mark-audited)
+├── send_gmail.py                     # Wysyłka raportów dziennych i miesięcznych przez wtyczkę Gmail
 ├── config/
-│   ├── exclusions.json         # Twarde wykluczenia: Chiny/HK/VIE/ADR + wczesny biotech
-│   └── universe_seed.json      # Uniwersum spółek GPW (WIG20/mWIG40/sWIG80) + USA
+│   ├── exclusions.json               # Twarde wykluczenia: Chiny/HK/VIE/ADR + wczesny biotech
+│   └── universe_seed.json            # Uniwersum spółek GPW (WIG20/mWIG40/sWIG80) + USA
 ├── data/
-│   ├── macro_context.json      # Dane makro dla Agenta 0
-│   ├── candidates.json         # Wyjście Agenta 1 (max 3–5 wzbogaconych spółek lub [])
-│   ├── screener_audit.json     # Audyt skanowania (wykluczenia, peer snapshots, statystyki)
-│   └── history.json            # Pamięć historyczna wszystkich ocen komitetu
+│   ├── macro_context.json            # Dane makro dla Agenta 0
+│   ├── candidates.json               # Wyjście Agenta 1 (max 3–5 wzbogaconych spółek lub [])
+│   ├── screener_audit.json           # Audyt skanowania
+│   ├── history.json                  # Pamięć historyczna wszystkich ocen komitetu
+│   ├── paper_portfolio.json          # Wirtualny portfel rekomendacji >= 7.5/10 vs WIG.WA / ^GSPC
+│   └── audit_due.json                # Pozycje gotowe do audytu (progi 30/90/180 dni)
 ├── agents/
-│   ├── 0_macro.md              # Agent-Makro: 5-punktowy kontekst stóp/walut/surowców
-│   ├── 1_screener.md           # Agent-Screener: Value/Growth + filtry bonusowe
-│   ├── 2_bull.md               # Agent-Byk: teza KUP + Peers + Rewizje EPS + Smart Money
-│   ├── 3_bear.md               # Agent-Sceptyk: 4-punktowy Forensic Check + czerwone flagi Smart Money
-│   └── 4_judge.md              # Agent-Decydent: punktacja 1–10, pamięć historyczna, wysyłka Gmail
+│   ├── 0_macro.md                    # Agent-Makro: 5-punktowy kontekst stóp/walut/surowców
+│   ├── 1_screener.md                 # Agent-Screener: Value/Growth + filtry bonusowe
+│   ├── 2_bull.md                     # Agent-Byk: teza KUP + Peers + Rewizje EPS + Smart Money
+│   ├── 3_bear.md                     # Agent-Sceptyk: 4-punktowy Forensic Check + Smart Money
+│   ├── 4_judge.md                    # Agent-Decydent: lessons_learned.md + punktacja + paper_portfolio --add
+│   ├── 5_auditor.md                  # Agent-Audytor: rozliczenia 30/90/180d, post-mortem, aktualizacja lekcji
+│   └── lessons_learned.md            # Pamięć samouczenia (max 15 aktywnych reguł)
 ├── prompts/
-│   └── committee_automation.md # Gotowy prompt do harmonogramu /automation
+│   ├── committee_automation.md       # Harmonogram dzienny (Pn–Pt 07:30 Europe/Warsaw)
+│   └── monthly_audit_automation.md   # Harmonogram miesięczny (1. dnia miesiąca 10:00 Europe/Warsaw)
 ├── tests/
-│   └── test_committee.py       # Testy jednostkowe (wykluczenia, Value/Growth, Forensic, Peers, History, Gmail)
+│   └── test_committee.py             # Testy jednostkowe
 └── raporty/
-    └── RRRR-MM-DD.md           # Pełne archiwum debat komitetu
+    ├── RRRR-MM-DD.md                 # Archiwum debat dziennych
+    └── audyt-RRRR-MM.md              # Miesięczne raporty skuteczności i Alphy
 ```
 
-## Kluczowe moduły (v2)
-1. **Smart Money (`enrichment.py`):** RKS KNF + skan ESPI art. 19 MAR dla GPW; transakcje insiderów SEC Form 4 (90d) i Short Interest (% float, days to cover) dla NYSE/Nasdaq.
-2. **Peer Comparison & Rewizje EPS (`enrichment.py`):** Relatywna wycena (P/E, Fwd P/E, marża operacyjna) wobec mediany branży z całego skanowanego rynku + 2–3 najbliższych konkurentów oraz 30–60 dniowe rewizje EPS i konsensus ceny docelowej.
-3. **Forensic Check („Wykrywacz kłamstw” w bilansie):** OCF vs Net Income, FCF Payout Ratio dla dywidendy, rozwodnienie akcji + Stock-Based Compensation (% OCF/przychodów) oraz dług krótkoterminowy (<12 mies.) vs gotówka i FCF.
-4. **Kontekst Makro (`macro_context.py` + `agents/0_macro.md`):** US10Y / PL10Y, EUR/PLN, USD/PLN, ropa Brent, gaz, miedź, złoto, VIX i implikacje sektorowe.
-5. **Pamięć historyczna (`history_manager.py` + `data/history.json`):** Automatyczne dopisywanie werdyktów z raportów i porównywanie zmian ceny/oceny przy kolejnych posiedzeniach komitetu.
-
-## Szybki start
+## Szybki start i komendy
 
 ```bash
 python3 -m venv .venv
@@ -51,19 +51,22 @@ python3 -m venv .venv
 # 1. Testy jednostkowe
 .venv/bin/pytest -v
 
-# 2. Kontekst makro (Agent 0)
+# 2. Kontekst makro (Agent 0) + Skaner (Agent 1)
 .venv/bin/python macro_context.py
-
-# 3. Skaner + wzbogacenie kandydatów (Agent 1)
 .venv/bin/python screener.py
 
-# 4. Zapis werdyktów z raportu do pamięci historycznej (data/history.json)
-.venv/bin/python history_manager.py record-from-report raporty/2026-12-27.md
+# 3. Wirtualny portfel (paper trading vs WIG.WA / ^GSPC)
+.venv/bin/python paper_portfolio.py --add "MU" "NASDAQ" "Growth" 7.8 "Skrót tezy" "Główne ryzyko"
+.venv/bin/python paper_portfolio.py --evaluate
+.venv/bin/python paper_portfolio.py --mark-audited "2026-12-27_MU" 30d
 
-# 5. Wysyłka pełnego raportu przez wtyczkę Gmail (dodaj --dry-run dla podglądu)
+# 4. Pamięć historyczna i wysyłka raportu przez wtyczkę Gmail
+.venv/bin/python history_manager.py record-from-report raporty/2026-12-27.md
 .venv/bin/python send_gmail.py raporty/2026-12-27.md --dry-run
 ```
 
-## Harmonogram `/automation` w Google Antigravity
+## Harmonogramy `/automation` w Google Antigravity
 
-Skopiuj treść z [`prompts/committee_automation.md`](prompts/committee_automation.md) i uruchom w Google Antigravity (`Pn–Pt 07:30 Europe/Warsaw`).
+Skonfiguruj dwa zadania w zakładce **Automations**:
+1. **Dzienny komitet** (`CRON_TZ=Europe/Warsaw 30 7 * * 1-5`): [`prompts/committee_automation.md`](prompts/committee_automation.md)
+2. **Miesięczny audyt i samouczenie** (`CRON_TZ=Europe/Warsaw 0 10 1 * *`): [`prompts/monthly_audit_automation.md`](prompts/monthly_audit_automation.md)

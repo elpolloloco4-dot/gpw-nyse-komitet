@@ -18,6 +18,7 @@ if str(ROOT_DIR) not in sys.path:
 import enrichment
 import history_manager
 import macro_context
+import paper_portfolio
 import screener
 import send_gmail
 
@@ -292,6 +293,9 @@ def test_send_gmail_subject_html_and_cli_invocation() -> None:
     subj = send_gmail.derive_subject(Path("raporty/2026-12-27.md"), sample_md)
     assert subj == "[Komitet GPW+NYSE] 2026-12-27 — 2 okazje (>=7.5/10)"
 
+    audit_subj = send_gmail.derive_subject(Path("raporty/audyt-2026-12.md"), "# Audyt miesięczny")
+    assert audit_subj == "[Komitet GPW+NYSE] Audyt Miesięczny 2026-12 (Paper Portfolio)"
+
     html = send_gmail.render_report_html(sample_md)
     assert "border-collapse:collapse" in html
     assert "#dcfce7" in html
@@ -313,3 +317,116 @@ def test_send_gmail_subject_html_and_cli_invocation() -> None:
         assert called_cmd[:3] == ["gmail", "mutate", "send"]
         assert "--html" in called_cmd
         assert "--body-file" in called_cmd
+
+
+def test_paper_portfolio_add_and_14d_duplicate_guard(tmp_path: Path) -> None:
+    pf_path = tmp_path / "paper_portfolio.json"
+
+    def fake_price(sym: str) -> tuple[float | None, str | None]:
+        prices = {
+            "ALR.WA": (124.0, "PLN"),
+            "WIG.WA": (157630.48, "PLN"),
+            "MU": (760.19, "USD"),
+            "^GSPC": (7430.93, "USD"),
+        }
+        return prices.get(sym, (None, None))
+
+    with patch("paper_portfolio.fetch_current_price", side_effect=fake_price):
+        st1, e1 = paper_portfolio.add_position(
+            "ALR.WA", "GPW", "Value", 7.8, "Dyskonto P/E i dywidenda 7.2%", "Ryzyko PZU",
+            entry_date_str="2026-12-01", portfolio_path=pf_path,
+        )
+        assert st1 == "added" and e1 is not None
+        assert e1["benchmark_ticker"] == "WIG.WA"
+        assert e1["status"] == "active"
+
+        # Duplicate within 14 days must be skipped
+        st_dup, _ = paper_portfolio.add_position(
+            "ALR.WA", "GPW", "Value", 8.0, "Druga próba", "Ryzyko",
+            entry_date_str="2026-12-10", portfolio_path=pf_path,
+        )
+        assert st_dup == "duplicate"
+
+        # Same ticker >= 14 days later is allowed
+        st_later, e_later = paper_portfolio.add_position(
+            "ALR.WA", "GPW", "Value", 8.1, "Po 15 dniach", "Ryzyko",
+            entry_date_str="2026-12-16", portfolio_path=pf_path,
+        )
+        assert st_later == "added" and e_later is not None
+
+        # US stock uses ^GSPC
+        st_us, e_us = paper_portfolio.add_position(
+            "MU", "NASDAQ", "Growth", 7.8, "Rekord Q1 FY27", "Cykl 2028",
+            entry_date_str="2026-12-27", portfolio_path=pf_path,
+        )
+        assert st_us == "added" and e_us is not None
+        assert e_us["benchmark_ticker"] == "^GSPC"
+
+
+def test_paper_portfolio_evaluate_milestones_alpha_and_mark_audited(tmp_path: Path) -> None:
+    pf_path = tmp_path / "paper_portfolio.json"
+    due_path = tmp_path / "audit_due.json"
+
+    initial = [
+        {
+            "id": "2026-10-01_TEST",
+            "ticker": "TEST",
+            "rynek": "NYSE",
+            "typ": "Value",
+            "waluta": "USD",
+            "data_wejscia": "2026-10-01",
+            "cena_wejscia": 100.0,
+            "ocena_komitetu": 7.9,
+            "teza_skrot": "Tanie Value",
+            "glowne_ryzyko": "Dług",
+            "benchmark_ticker": "^GSPC",
+            "benchmark_cena_wejscia": 5000.0,
+            "return_30d": None,
+            "return_90d": None,
+            "return_180d": None,
+            "alpha_vs_benchmark": None,
+            "milestones": {},
+            "status": "active",
+        }
+    ]
+    paper_portfolio.save_json_list(initial, pf_path)
+
+    # Day 29 -> nothing due yet
+    with patch("paper_portfolio.fetch_current_price", side_effect=lambda s: (92.0, "USD") if s == "TEST" else (5100.0, "USD")):
+        due_29 = paper_portfolio.evaluate_portfolio(as_of_str="2026-10-30", portfolio_path=pf_path, audit_due_path=due_path)
+        assert due_29 == []
+
+        # Day 35 -> 30d due: stock -8.0%, bench +2.0%, Alpha = -10.0 p.p. -> requires_post_mortem=True
+        due_35 = paper_portfolio.evaluate_portfolio(as_of_str="2026-11-05", portfolio_path=pf_path, audit_due_path=due_path)
+        assert len(due_35) == 1
+        assert due_35[0]["milestone"] == "30d"
+        assert due_35[0]["stock_return_pct"] == -8.0
+        assert due_35[0]["benchmark_return_pct"] == 2.0
+        assert due_35[0]["alpha_vs_benchmark"] == -10.0
+        assert due_35[0]["requires_post_mortem"] is True
+
+    # Mark 30d audited -> status becomes audited_30d and audit_due cleared
+    assert paper_portfolio.mark_audited("2026-10-01_TEST", "30d", portfolio_path=pf_path, audit_due_path=due_path)
+    pf_after = paper_portfolio.load_json_list(pf_path)
+    assert pf_after[0]["status"] == "audited_30d"
+    assert paper_portfolio.load_json_list(due_path) == []
+
+    # Day 95 -> 90d due; stock rebounds to 120 (+20%), bench 5500 (+10%) -> Alpha +10.0 p.p.
+    with patch("paper_portfolio.fetch_current_price", side_effect=lambda s: (120.0, "USD") if s == "TEST" else (5500.0, "USD")):
+        due_95 = paper_portfolio.evaluate_portfolio(as_of_str="2027-01-04", portfolio_path=pf_path, audit_due_path=due_path)
+        assert len(due_95) == 1
+        assert due_95[0]["milestone"] == "90d"
+        assert due_95[0]["alpha_vs_benchmark"] == 10.0
+        assert due_95[0]["strong_outperformer"] is True
+
+    assert paper_portfolio.mark_audited("2026-10-01_TEST", "90d", portfolio_path=pf_path, audit_due_path=due_path)
+    assert paper_portfolio.load_json_list(pf_path)[0]["status"] == "audited_90d"
+
+    # Day 185 -> 180d due -> mark closed
+    with patch("paper_portfolio.fetch_current_price", side_effect=lambda s: (125.0, "USD") if s == "TEST" else (5600.0, "USD")):
+        due_185 = paper_portfolio.evaluate_portfolio(as_of_str="2027-04-04", portfolio_path=pf_path, audit_due_path=due_path)
+        assert len(due_185) == 1
+        assert due_185[0]["milestone"] == "180d"
+    assert paper_portfolio.mark_audited("2026-10-01_TEST", "180d", portfolio_path=pf_path, audit_due_path=due_path)
+    assert paper_portfolio.load_json_list(pf_path)[0]["status"] == "closed"
+

@@ -63,7 +63,11 @@ def detect_connected_gmail(gmail_bin: str = "gmail") -> str | None:
 
 
 def derive_subject(report_path: Path, md_text: str, prefix: str = DEFAULT_SUBJECT_PREFIX) -> str:
-    """Build an informative subject line from report date and verdict counts."""
+    """Build an informative subject line from report date and verdict counts or monthly audit."""
+    audit_match = re.search(r"audyt-(\d{4}-\d{2})", report_path.name.lower())
+    if audit_match:
+        return f"{prefix} Audyt Miesięczny {audit_match.group(1)} (Paper Portfolio)"
+
     date_match = re.search(r"(\d{4}-\d{2}-\d{2})", report_path.name)
     date_str = date_match.group(1) if date_match else report_path.stem
 
