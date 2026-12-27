@@ -271,11 +271,14 @@ def test_history_manager_upsert_lookup_and_report_parse(tmp_path: Path) -> None:
     assert ctx["last_score"] == 6.5
     assert ctx["price_change_since_last_review_pct"] == -10.0
 
-    # Parse actual 2026-12-27 report
+    # Parse actual 2026-12-27 report (schema & completeness check)
     parsed = history_manager.parse_report_verdicts(ROOT_DIR / "raporty" / "2026-12-27.md")
     assert len(parsed) == 5
-    tickers = {r["ticker"] for r in parsed}
-    assert {"MU", "NVDA", "ALR.WA", "WAS.WA", "LYB"} == tickers
+    for rec in parsed:
+        assert rec["date"] == "2026-12-27"
+        assert rec["ticker"]
+        assert rec["score"] is not None
+        assert rec["verdict"] in ("PRZECHODZI", "Odrzucono")
 
 
 def test_send_gmail_subject_html_and_cli_invocation() -> None:

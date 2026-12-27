@@ -9,7 +9,19 @@
     "currency": "PLN",
     "score": 7.0,
     "verdict": "Odrzucono",
-    "reason": "ROE 14,9% i solidne bufory sektora, ale spadek EPS -15,9% r/r; P/E 8,4×, Fwd 7,1×, dywidenda 7,2% po -13,7% spadku"
+    "reason": "czysty Forensic, ROE 14,9%, ale EPS -15,9% r/r; -24% dyskonta P/E do sektora, dywidenda 7,2%, cel +21,4%"
+  },
+  {
+    "date": "2026-12-27",
+    "ticker": "ASB.WA",
+    "name": "ASBISc Enterprises PLC",
+    "market": "GPW",
+    "path": "Growth",
+    "price": 157.4,
+    "currency": "PLN",
+    "score": 6.8,
+    "verdict": "Odrzucono",
+    "reason": "skok zysków AI 4× r/r i roczny OCF/NI 2,55×, ale ujemny OCF w Q3 `-46,4 mln USD` i 84,4% długu w zapadalności <12m; +48,7% premii P/E vs `ABE.WA`/`ACT.WA`, Fwd P/E `27,3x`, cel analityków `-2,6%`"
   },
   {
     "date": "2026-12-27",
@@ -19,9 +31,9 @@
     "path": "Value",
     "price": 47.13,
     "currency": "USD",
-    "score": 6.0,
+    "score": 5.8,
     "verdict": "Odrzucono",
-    "reason": "mocny cash flow w Q3 i spłata 500 mln EUR długu, ale D/E 1,205 i historia CreditWatch; tanie Fwd P/E 7,5× i 5,86% dywidendy, ale zyski cykliczne bywają pułapką"
+    "reason": "alarm Forensic `FCF Payout 459%`, D/E `1,205`, marża `-4,1 pp` vs branża; dyskonto `-30%` P/E / `-44,5%` Fwd P/E, ale cykliczne dno niepewne"
   },
   {
     "date": "2026-12-27",
@@ -33,7 +45,7 @@
     "currency": "USD",
     "score": 7.8,
     "verdict": "PRZECHODZI",
-    "reason": "119 mld USD gotówki, D/E 0,026, 47,3 mld USD FCF, 172 mld USD kontraktów *take-or-pay*; Fwd P/E 3,69× i PEG 0,09 dają duży bufor, choć kurs po +20,7% w 30d i w szczycie marż"
+    "reason": "czysty Forensic 4/4, 119 mld USD gotówki, 172 mld USD backlogu *take-or-pay*; -85% dyskonta P/E do `Semiconductors`, cel +69%, choć kurs +20,7% w 30d"
   },
   {
     "date": "2026-12-27",
@@ -55,8 +67,8 @@
     "path": "Growth",
     "price": 12.1,
     "currency": "PLN",
-    "score": 6.3,
+    "score": 6.4,
     "verdict": "Odrzucono",
-    "reason": "skok przychodów, mocny OCF 80,6 mln PLN po 9M, niski dług; P/E 11,8× jest rozsądne, ale po +503% YTD i +30% w 30 dni brakuje bezpiecznego punktu wejścia"
+    "reason": "wzorowy Forensic 4/4, 181 mln PLN gotówki, mocny OCF; dyskonto `-45%` P/E do sektora, ale po +503% YTD i +30%/30d brakuje bezpiecznego wejścia"
   }
 ]

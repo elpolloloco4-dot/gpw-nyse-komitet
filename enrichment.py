@@ -132,13 +132,50 @@ def _fetch_google_news_rss(query: str, max_items: int = 5, timeout: int = 8) -> 
     return items
 
 
+GPW_COMMON_NAMES: dict[str, str] = {
+    "ALR": "Alior Bank",
+    "ASB": "ASBIS",
+    "ABE": "Grupa AB",
+    "ACP": "Asseco Poland",
+    "ALE": "Allegro",
+    "BDX": "Budimex",
+    "BFT": "Benefit Systems",
+    "CDR": "CD Projekt",
+    "DNP": "Dino Polska",
+    "DOM": "Dom Development",
+    "DVL": "Develia",
+    "GPW": "Giełda Papierów Wartościowych",
+    "KGH": "KGHM",
+    "KRU": "Kruk",
+    "KTY": "Grupa Kęty",
+    "LPP": "LPP",
+    "MBK": "mBank",
+    "MIL": "Bank Millennium",
+    "MRB": "Mirbud",
+    "PEO": "Bank Pekao",
+    "PKN": "Orlen",
+    "PKO": "PKO BP",
+    "PZU": "PZU",
+    "RBW": "Rainbow Tours",
+    "SNT": "Synektik",
+    "TXT": "Text",
+    "VRC": "Vercom",
+    "WAS": "Wasko",
+    "XTB": "XTB",
+    "ZAB": "Żabka",
+}
+
+
 def _clean_gpw_company_name(name: str, ticker: str) -> str:
-    """Turn Yahoo GPW placeholders like 'ALR C.XWAR PLN' into searchable names where possible."""
+    """Resolve readable Polish company name for Yahoo GPW placeholders like 'WAS C.XWAR PLN'."""
+    base = ticker.upper().split(".")[0]
+    if base in GPW_COMMON_NAMES:
+        return GPW_COMMON_NAMES[base]
     cleaned = name.strip()
     if "C.XWAR" in cleaned.upper() or not cleaned:
-        return ticker.split(".")[0]
+        return base
     cleaned = re.sub(r"\b(S\.A\.|SA|Spółka Akcyjna)\b", "", cleaned, flags=re.IGNORECASE).strip()
-    return cleaned or ticker.split(".")[0]
+    return cleaned or base
 
 
 def fetch_gpw_smart_money(
@@ -159,15 +196,28 @@ def fetch_gpw_smart_money(
             if (len(search_name) >= 3 and search_name.upper() in issuer_upper) or base_ticker == issuer_upper:
                 matched_shorts.append(pos)
 
-    # Search ESPI art. 19 MAR insider transactions (last 90 days)
-    mar_query = f'("{search_name}" OR "{base_ticker}") ("art. 19" OR "MAR" OR "nabycie akcji" OR "zbycie akcji" OR "transakcji na akcjach") when:90d'
-    mar_alerts = _fetch_google_news_rss(mar_query, max_items=5)
+    # Search ESPI art. 19 MAR insider transactions (require company name + GPW/ESPI context)
+    mar_query = (
+        f'"{search_name}" (ESPI OR GPW) '
+        '("art. 19" OR "MAR" OR "nabycie akcji" OR "zbycie akcji" OR "transakcji na akcjach") when:90d'
+    )
+    raw_mar = _fetch_google_news_rss(mar_query, max_items=8)
+    name_token = search_name.split()[0].lower()
+    mar_alerts = [
+        item for item in raw_mar
+        if name_token in item["title"].lower()
+        and any(kw in item["title"].lower() for kw in ("espi", "mar", "art. 19", "akcj", "zarząd", "naby", "zby", "transakc"))
+    ][:5]
 
-    # If direct KNF RKS failed, also check recent news mentioning KNF short registry for this stock
+    # If direct KNF RKS failed, check recent news mentioning KNF short registry specifically for this issuer
     rks_news: list[dict[str, str]] = []
     if rks_status != "ok":
-        rks_query = f'("{search_name}" OR "{base_ticker}") ("Rejestr Krótkiej Sprzedaży" OR "krótka sprzedaż" OR "pozycja krótka" OR "KNF") when:90d'
-        rks_news = _fetch_google_news_rss(rks_query, max_items=3)
+        rks_query = f'"{search_name}" ("Rejestr Krótkiej Sprzedaży" OR "krótka sprzedaż" OR "pozycja krótka" OR "shorty") KNF when:90d'
+        raw_rks = _fetch_google_news_rss(rks_query, max_items=5)
+        rks_news = [
+            item for item in raw_rks
+            if name_token in item["title"].lower()
+        ][:3]
 
     flags: list[str] = []
     if matched_shorts:
@@ -177,6 +227,7 @@ def fetch_gpw_smart_money(
 
     return {
         "market_type": "GPW",
+        "company_search_name": search_name,
         "knf_rks_status": rks_status,
         "knf_rks_url": KNF_RKS_URL,
         "knf_active_shorts": matched_shorts,

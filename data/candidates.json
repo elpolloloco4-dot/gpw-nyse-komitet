@@ -18,6 +18,7 @@
     "market_cap_mln": 859512.7,
     "pe_trailing": 6.86,
     "pe_forward": 3.69,
+    "operating_margin_pct": 79.7,
     "dividend_yield_pct": 0.08,
     "revenue_growth_yoy_pct": 366.3,
     "eps_growth_yoy_pct": 795.4,
@@ -29,41 +30,114 @@
     "sector": "Technology",
     "industry": "Semiconductors",
     "country": "United States",
-    "score": 98.26,
-    "yahoo_url": "https://finance.yahoo.com/quote/MU"
-  },
-  {
-    "ticker": "NVDA",
-    "name": "NVIDIA Corporation",
-    "market": "NASDAQ",
-    "market_bucket": "USA",
-    "path": "Growth",
-    "matched_paths": [
-      "Growth"
-    ],
-    "on_watchlist": true,
-    "currency": "USD",
-    "price": 141.83,
-    "change_30d_pct": -8.57,
-    "fifty_two_week_low": 118.25,
-    "fifty_two_week_high": 243.37,
-    "dist_from_52w_low_pct": 19.94,
-    "market_cap_mln": 3403919.9,
-    "pe_trailing": 15.23,
-    "pe_forward": 8.52,
-    "dividend_yield_pct": 0.71,
-    "revenue_growth_yoy_pct": 103.2,
-    "eps_growth_yoy_pct": 107.7,
-    "free_cash_flow_mln": 77337.6,
-    "peg": 0.16,
-    "peg_source": "yfinance:pegRatio",
-    "debt_to_equity": 0.145,
-    "value_signals": [],
-    "sector": "Technology",
-    "industry": "Semiconductors",
-    "country": "United States",
-    "score": 95.42,
-    "yahoo_url": "https://finance.yahoo.com/quote/NVDA"
+    "score": 100.0,
+    "yahoo_url": "https://finance.yahoo.com/quote/MU",
+    "smart_money": {
+      "market_type": "USA",
+      "short_percent_of_float": 2.32,
+      "short_ratio_days": 0.67,
+      "held_percent_insiders": 0.27,
+      "held_percent_institutions": 79.94,
+      "insider_buys_90d_count": 0,
+      "insider_buys_90d_usd": 0.0,
+      "insider_sales_90d_count": 2,
+      "insider_sales_90d_usd": 29606401.0,
+      "notable_transactions_90d": [
+        {
+          "date": "2026-12-23",
+          "insider": "WRIGHT MARY ANN",
+          "position": "Director",
+          "type": "Sale",
+          "shares": 5000,
+          "value_usd": 3916185.0
+        },
+        {
+          "date": "2026-10-16",
+          "insider": "DEBOER SCOTT J.",
+          "position": "President",
+          "type": "Sale",
+          "shares": 28544,
+          "value_usd": 25690216.0
+        }
+      ],
+      "flags": [
+        "heavy_insider_selling_90d:$29.61M"
+      ],
+      "bonus_score_delta": 0.0
+    },
+    "peer_comparison": {
+      "scope": "industry:Semiconductors",
+      "peer_count": 10,
+      "peer_median_pe_trailing": 45.78,
+      "peer_median_pe_forward": 14.84,
+      "peer_median_operating_margin_pct": 21.2,
+      "peer_median_revenue_growth_pct": 35.0,
+      "pe_vs_peers_pct": -85.0,
+      "fwd_pe_vs_peers_pct": -75.1,
+      "operating_margin_spread_pp": 58.5,
+      "closest_peers": [
+        {
+          "ticker": "AMD",
+          "name": "Advanced Micro Devices, Inc.",
+          "pe_trailing": 102.8,
+          "pe_forward": 27.33,
+          "operating_margin_pct": 17.8,
+          "revenue_growth_yoy_pct": 44.7
+        },
+        {
+          "ticker": "TXN",
+          "name": "Texas Instruments Incorporated",
+          "pe_trailing": 38.09,
+          "pe_forward": 24.95,
+          "operating_margin_pct": 41.1,
+          "revenue_growth_yoy_pct": 27.7
+        },
+        {
+          "ticker": "QCOM",
+          "name": "QUALCOMM Incorporated",
+          "pe_trailing": 12.98,
+          "pe_forward": 13.58,
+          "operating_margin_pct": 20.8,
+          "revenue_growth_yoy_pct": -8.4
+        }
+      ],
+      "summary": "P/E -85.0% (dyskonto vs mediana 45.78x); marża operacyjna +58.5 pp vs mediana 21.2%"
+    },
+    "analyst_revisions": {
+      "signal": "positive_revisions",
+      "eps_0q_up_30d": 1,
+      "eps_0q_down_30d": 3,
+      "eps_0y_up_30d": 1,
+      "eps_0y_down_30d": 4,
+      "eps_0y_trend_30d_pct": 2.93,
+      "eps_0y_trend_60d_pct": 2.71,
+      "target_mean": 1287.37,
+      "target_median": 1175.0,
+      "target_low": 361.0,
+      "target_high": 3000.0,
+      "upside_to_target_mean_pct": 69.3
+    },
+    "forensic_check": {
+      "status": "CLEAN",
+      "ocf_to_net_income_ratio": 1.06,
+      "ni_growing_while_ocf_falling": false,
+      "fcf_payout_ratio_pct": 1.0,
+      "share_dilution_yoy_pct": 1.6,
+      "sbc_to_ocf_pct": 1.5,
+      "sbc_to_revenue_pct": 0.7,
+      "current_debt_mln": 491.0,
+      "cash_and_st_inv_mln": 43434.0,
+      "current_debt_to_cash_ratio": 0.01,
+      "current_debt_share_of_total_pct": 9.5,
+      "red_flags": []
+    },
+    "committee_history": null,
+    "base_score": 98.26,
+    "score_adjustments": [
+      "-3.0 Smart Money: nasilona sprzedaż insiderów 90d",
+      "+3.0 Peers: dyskonto P/E -85.0% do branży",
+      "+3.0 Rewizje EPS w górę (30d)"
+    ]
   },
   {
     "ticker": "WAS.WA",
@@ -84,6 +158,7 @@
     "market_cap_mln": 1103.4,
     "pe_trailing": 11.75,
     "pe_forward": null,
+    "operating_margin_pct": 14.8,
     "dividend_yield_pct": 0.83,
     "revenue_growth_yoy_pct": 83.1,
     "eps_growth_yoy_pct": 233.3,
@@ -95,8 +170,240 @@
     "sector": "Communication Services",
     "industry": "Telecom Services",
     "country": "Poland",
-    "score": 86.83,
-    "yahoo_url": "https://finance.yahoo.com/quote/WAS.WA"
+    "score": 89.83,
+    "yahoo_url": "https://finance.yahoo.com/quote/WAS.WA",
+    "smart_money": {
+      "market_type": "GPW",
+      "knf_rks_status": "unreachable:ConnectTimeout",
+      "knf_rks_url": "https://rss.knf.gov.pl/RssOuterView/faces/hspsList.xhtml",
+      "knf_active_shorts": [],
+      "knf_rks_news_90d": [
+        {
+          "title": "Bank może odciąć BLIK, przelewy i aplikację. KNF przygotowuje nas na nową rzeczywistość - Zero.pl",
+          "url": "https://news.google.com/rss/articles/CBMirgFBVV95cUxQTkljZk5hRVBvaWhqZ1pBdjlqTDlGQlR6RTZLVFNqNkhzRFo1RThaNmlyNjNNcktINERyVkhvMl8zaHI2WVBmVXlvc3lmbHR6STN6aVpCUnRpNDBXaG9OZk13SHRvQTVBRXV5dXRVU3JfZUNHdXpWa0pTZ2NtWE9PVy1OR3ZSakg4QUtZZFBJUmJjeF9lY1l4Rzd1ZXAyeThld2lKNDQtRnBqbVdpSGc?oc=5",
+          "published": "Tue, 22 Dec 2026 11:48:57 GMT"
+        },
+        {
+          "title": "Polish payments firm Autopay warns customers after AI-driven cyberattack - polskieradio.pl",
+          "url": "https://news.google.com/rss/articles/CBMiwgFBVV95cUxOeFRHN0t1T3FBd2JlWkhlVVYwSnZpWGdiOUVTZ2ZhVWVkdTJ6Uno4ZHk4TWJXVHBkaVMtRHZ5ZXZEM1hSRFpQTHhzOGJvaU94bzVPZVB2NVc3LTkxVF84TE4xaFMtQm00MDlOSmY0a3JRTUEteEFFQ3U3TmdUWjBxYjNoTFlWaUJSb1JSUXNZTnQzV0pTU3RPUDI1X2VMUDllWGJEcmFRcU9XR3BwM2tvOG0xamZDeHJBWjFrU0N6aVB5UQ?oc=5",
+          "published": "Mon, 16 Nov 2026 08:00:00 GMT"
+        },
+        {
+          "title": "Financial Stability Board (KSF): the development of AI poses the greatest risk to the financial sector - Cashless.pl",
+          "url": "https://news.google.com/rss/articles/CBMiXEFVX3lxTE5VQy1OZmNkT21zYmFpbkdveUNmZ3phSG45M1liam9IcU9hZ184TmdQTHl2Y1k1SFdUUGhrQU9FZlh2UTdQaWlzZjhTNmtZX01uRkpPWG5fQ2o4bV9L?oc=5",
+          "published": "Fri, 18 Dec 2026 08:00:00 GMT"
+        }
+      ],
+      "espi_mar19_alerts_90d": [
+        {
+          "title": "Trump backs Israel’s new PM on Iran, not aid - polskieradio.pl",
+          "url": "https://news.google.com/rss/articles/CBMipwFBVV95cUxQVTRsUm9lUGFQZ3dTMGJXVGJqejdQa1U1WGN2c29JQVhlVEpNdXlDTUh0TkRGdUc2OU5CN1FsVGVzSEJraGxzUnV2bUh2UWYtMzNFUmdBb1Z3NVBOd04zNy0zZlRPNDNVRVVzNm1tTWlrNHowbDlvMGZMZWhOMXRyajBYa2VXcDlkd0RfazFtQ0dGdmNSVzgzZGlqcnJaODdqcWRYTkpHbw?oc=5",
+          "published": "Wed, 23 Dec 2026 13:00:00 GMT"
+        },
+        {
+          "title": "Twarzy z Mar-a-Lago bliżej do dworskiej mody na wybielanie twarzy tlenkiem ołowiu niż do twojego botoksu - wysokieobcasy.pl",
+          "url": "https://news.google.com/rss/articles/CBMixwFBVV95cUxNei1yWHhucEV0NFZVaEF3aWtXdTZDam0zX0gwT2FHZ0ZIZXlqWXBPNHlQdEptU29ZNFFKekpUWnJleFpnLXN1Vk14b3Nzc0Z6MERxa2xoQlBpR1ZndHhkMlBkZTVtaWZjUFZjc0kweDhyN3RLcmgtV1dmZmRLX2UwXzRPdjNkQUI3RkVJTEF5b0J4WHFBb1BoRzY1djYyeFlkQVdoZ2o3Z2ktb3M0V05aSXhBMmFpVzMxR3FGTndkbUgtYndjVGdv?oc=5",
+          "published": "Fri, 06 Nov 2026 08:00:00 GMT"
+        },
+        {
+          "title": "Rogale Świętomarcińskie Mar-Piek. - glospowiatusredzkiego.pl",
+          "url": "https://news.google.com/rss/articles/CBMivAFBVV95cUxOZDBMSkFEcVNKazNFZkt6bl9qazJ0ZWRyTDN2aFBvXzhFRWJZdWxDcTJLaWZFbEhtT2hCZXdzeEp3a2lGcm9tWlRVQUh2WGdYNTRLa09DbWxTWUI5dFliVjhfNjFFZEhQYU0wYmxLdVFWVklCYVhVbnBHZUxYYVVqNERuNHQ4dkJ5aV9acUJDckxBM05PRG9wMWJUOHRKWURoaDZHRjU1MlNnU1p3VUdLcDlZdTFiRkJuOE9RSQ?oc=5",
+          "published": "Mon, 02 Nov 2026 08:00:00 GMT"
+        },
+        {
+          "title": "Zestawy świąteczne - Gostynin.info",
+          "url": "https://news.google.com/rss/articles/CBMickFVX3lxTFBhNkpKZGNWeWxCWjlBOGFjZzNZNWlnRVFtZ1BnaGFzSGlETzIxT082eGZPRU9OQlIzcmhPbWY1M1JDYXlmWjBGNXJwdWp3MnVrOEs0eXlkVlpxam5YYnJLb0JENjdTMkJONGpUTVFMQmQ2UQ?oc=5",
+          "published": "Tue, 22 Dec 2026 18:53:50 GMT"
+        },
+        {
+          "title": "Wyglądało to jak spadająca rakieta. Dramatyczne nagranie z Florydy - Obserwator Logistyczny",
+          "url": "https://news.google.com/rss/articles/CBMirwFBVV95cUxPTHUtczNhR0l5Y1MxV1Z3cHhfanR4VGtrZGNuLVNMSUxrTm5NNV9Ua1E2VkItTV9ubS1udGhUYjd4cG5Rc09zc3Z1QzJPM3U1cF9NdmpUVEUxeFZtcjlOU2E0b2w0M1lVdThud2JBNEpmOXltUEFaZUo3ZVpzc1JzamdHdXpmM3hSNXpVc2xqcXNJdnBCRzE4STVhV3loOUdDRF95S3hvVTdpdVdZSlJB?oc=5",
+          "published": "Mon, 02 Nov 2026 08:00:00 GMT"
+        }
+      ],
+      "flags": [
+        "espi_mar19_mentions_90d:5"
+      ],
+      "verify_via_browser_hint": true
+    },
+    "peer_comparison": {
+      "scope": "sector:Communication Services",
+      "peer_count": 9,
+      "peer_median_pe_trailing": 21.49,
+      "peer_median_pe_forward": 14.05,
+      "peer_median_operating_margin_pct": 13.2,
+      "peer_median_revenue_growth_pct": 4.0,
+      "pe_vs_peers_pct": -45.3,
+      "fwd_pe_vs_peers_pct": null,
+      "operating_margin_spread_pp": 1.6,
+      "closest_peers": [
+        {
+          "ticker": "WPL.WA",
+          "name": "WPL C.XWAR PLN",
+          "pe_trailing": 204.4,
+          "pe_forward": 14.94,
+          "operating_margin_pct": 10.6,
+          "revenue_growth_yoy_pct": 2.4
+        },
+        {
+          "ticker": "DIG.WA",
+          "name": "DIG C.XWAR PLN",
+          "pe_trailing": 27.58,
+          "pe_forward": 15.99,
+          "operating_margin_pct": 39.1,
+          "revenue_growth_yoy_pct": 153.9
+        },
+        {
+          "ticker": "CIG.WA",
+          "name": "CIG C.XWAR PLN",
+          "pe_trailing": 63.4,
+          "pe_forward": -31.7,
+          "operating_margin_pct": 16.6,
+          "revenue_growth_yoy_pct": -5.7
+        }
+      ],
+      "summary": "P/E -45.3% (dyskonto vs mediana 21.49x); marża operacyjna +1.6 pp vs mediana 13.2%"
+    },
+    "analyst_revisions": {
+      "signal": "unavailable",
+      "eps_0q_up_30d": null,
+      "eps_0q_down_30d": null,
+      "eps_0y_up_30d": null,
+      "eps_0y_down_30d": null,
+      "eps_0y_trend_30d_pct": null,
+      "eps_0y_trend_60d_pct": null,
+      "target_mean": null,
+      "target_median": null,
+      "target_low": null,
+      "target_high": null,
+      "upside_to_target_mean_pct": null
+    },
+    "forensic_check": {
+      "status": "CLEAN",
+      "ocf_to_net_income_ratio": 1.46,
+      "ni_growing_while_ocf_falling": false,
+      "fcf_payout_ratio_pct": 5.3,
+      "share_dilution_yoy_pct": 0.0,
+      "sbc_to_ocf_pct": null,
+      "sbc_to_revenue_pct": null,
+      "current_debt_mln": 5.7,
+      "cash_and_st_inv_mln": 181.1,
+      "current_debt_to_cash_ratio": 0.03,
+      "current_debt_share_of_total_pct": 16.3,
+      "red_flags": []
+    },
+    "committee_history": null,
+    "base_score": 86.83,
+    "score_adjustments": [
+      "+3.0 Peers: dyskonto P/E -45.3% do branży"
+    ]
+  },
+  {
+    "ticker": "ASB.WA",
+    "name": "ASB C.XWAR PLN",
+    "market": "GPW",
+    "market_bucket": "GPW",
+    "path": "Growth",
+    "matched_paths": [
+      "Growth"
+    ],
+    "on_watchlist": false,
+    "currency": "PLN",
+    "price": 157.4,
+    "change_30d_pct": -2.48,
+    "fifty_two_week_low": 31.22,
+    "fifty_two_week_high": 196.9,
+    "dist_from_52w_low_pct": 404.16,
+    "market_cap_mln": 8735.7,
+    "pe_trailing": 14.68,
+    "pe_forward": 27.33,
+    "operating_margin_pct": 3.7,
+    "dividend_yield_pct": 1.82,
+    "revenue_growth_yoy_pct": 135.3,
+    "eps_growth_yoy_pct": 337.0,
+    "free_cash_flow_mln": 174.1,
+    "peg": 0.8,
+    "peg_source": "yfinance:pegRatio",
+    "debt_to_equity": 0.811,
+    "value_signals": [],
+    "sector": "Technology",
+    "industry": "Electronics & Computer Distribution",
+    "country": "Cyprus",
+    "score": 78.84,
+    "yahoo_url": "https://finance.yahoo.com/quote/ASB.WA",
+    "smart_money": {
+      "market_type": "GPW",
+      "knf_rks_status": "unreachable:ConnectTimeout",
+      "knf_rks_url": "https://rss.knf.gov.pl/RssOuterView/faces/hspsList.xhtml",
+      "knf_active_shorts": [],
+      "knf_rks_news_90d": [],
+      "espi_mar19_alerts_90d": [],
+      "flags": [],
+      "verify_via_browser_hint": true
+    },
+    "peer_comparison": {
+      "scope": "industry:Electronics & Computer Distribution",
+      "peer_count": 2,
+      "peer_median_pe_trailing": 9.87,
+      "peer_median_pe_forward": 14.12,
+      "peer_median_operating_margin_pct": 2.5,
+      "peer_median_revenue_growth_pct": 34.2,
+      "pe_vs_peers_pct": 48.7,
+      "fwd_pe_vs_peers_pct": 93.6,
+      "operating_margin_spread_pp": 1.2,
+      "closest_peers": [
+        {
+          "ticker": "ABE.WA",
+          "name": "ABE C.XWAR PLN",
+          "pe_trailing": 9.41,
+          "pe_forward": 14.12,
+          "operating_margin_pct": 2.1,
+          "revenue_growth_yoy_pct": 44.1
+        },
+        {
+          "ticker": "ACT.WA",
+          "name": "ACT C.XWAR PLN",
+          "pe_trailing": 10.32,
+          "pe_forward": null,
+          "operating_margin_pct": 2.8,
+          "revenue_growth_yoy_pct": 24.4
+        }
+      ],
+      "summary": "P/E +48.7% (premia vs mediana 9.87x); marża operacyjna +1.2 pp vs mediana 2.5%"
+    },
+    "analyst_revisions": {
+      "signal": "positive_revisions",
+      "eps_0q_up_30d": null,
+      "eps_0q_down_30d": null,
+      "eps_0y_up_30d": 1,
+      "eps_0y_down_30d": 0,
+      "eps_0y_trend_30d_pct": 8.35,
+      "eps_0y_trend_60d_pct": 8.35,
+      "target_mean": 153.26,
+      "target_median": 153.26,
+      "target_low": 138.27,
+      "target_high": 168.26,
+      "upside_to_target_mean_pct": -2.6
+    },
+    "forensic_check": {
+      "status": "CLEAN",
+      "ocf_to_net_income_ratio": 2.55,
+      "ni_growing_while_ocf_falling": false,
+      "fcf_payout_ratio_pct": 20.6,
+      "share_dilution_yoy_pct": 0.0,
+      "sbc_to_ocf_pct": null,
+      "sbc_to_revenue_pct": null,
+      "current_debt_mln": 244.7,
+      "cash_and_st_inv_mln": 257.6,
+      "current_debt_to_cash_ratio": 0.95,
+      "current_debt_share_of_total_pct": 84.4,
+      "red_flags": []
+    },
+    "committee_history": null,
+    "base_score": 75.84,
+    "score_adjustments": [
+      "+3.0 Rewizje EPS w górę (30d)"
+    ]
   },
   {
     "ticker": "ALR.WA",
@@ -117,6 +424,7 @@
     "market_cap_mln": 16188.7,
     "pe_trailing": 8.38,
     "pe_forward": 7.06,
+    "operating_margin_pct": 49.7,
     "dividend_yield_pct": 7.2,
     "revenue_growth_yoy_pct": 2.6,
     "eps_growth_yoy_pct": -15.9,
@@ -131,7 +439,89 @@
     "industry": "Banks - Diversified",
     "country": "Poland",
     "score": 60.78,
-    "yahoo_url": "https://finance.yahoo.com/quote/ALR.WA"
+    "yahoo_url": "https://finance.yahoo.com/quote/ALR.WA",
+    "smart_money": {
+      "market_type": "GPW",
+      "knf_rks_status": "unreachable:ConnectTimeout",
+      "knf_rks_url": "https://rss.knf.gov.pl/RssOuterView/faces/hspsList.xhtml",
+      "knf_active_shorts": [],
+      "knf_rks_news_90d": [],
+      "espi_mar19_alerts_90d": [],
+      "flags": [],
+      "verify_via_browser_hint": true
+    },
+    "peer_comparison": {
+      "scope": "sector:Financial Services",
+      "peer_count": 9,
+      "peer_median_pe_trailing": 11.03,
+      "peer_median_pe_forward": 11.61,
+      "peer_median_operating_margin_pct": 55.1,
+      "peer_median_revenue_growth_pct": 8.8,
+      "pe_vs_peers_pct": -24.0,
+      "fwd_pe_vs_peers_pct": -39.2,
+      "operating_margin_spread_pp": -5.4,
+      "closest_peers": [
+        {
+          "ticker": "BHW.WA",
+          "name": "BHW C.XWAR PLN",
+          "pe_trailing": 11.05,
+          "pe_forward": 8.66,
+          "operating_margin_pct": 64.9,
+          "revenue_growth_yoy_pct": 1.6
+        },
+        {
+          "ticker": "KRU.WA",
+          "name": "KRU C.XWAR PLN",
+          "pe_trailing": 7.04,
+          "pe_forward": 5.62,
+          "operating_margin_pct": 74.2,
+          "revenue_growth_yoy_pct": 9.0
+        },
+        {
+          "ticker": "QRS.WA",
+          "name": "QRS C.XWAR PLN",
+          "pe_trailing": 7.52,
+          "pe_forward": null,
+          "operating_margin_pct": 36.3,
+          "revenue_growth_yoy_pct": 15.7
+        }
+      ],
+      "summary": "P/E -24.0% (dyskonto vs mediana 11.03x); marża operacyjna -5.4 pp vs mediana 55.1%"
+    },
+    "analyst_revisions": {
+      "signal": "negative_revisions",
+      "eps_0q_up_30d": null,
+      "eps_0q_down_30d": null,
+      "eps_0y_up_30d": 0,
+      "eps_0y_down_30d": 1,
+      "eps_0y_trend_30d_pct": 0.0,
+      "eps_0y_trend_60d_pct": -1.37,
+      "target_mean": 150.51,
+      "target_median": 157.1,
+      "target_low": 128.0,
+      "target_high": 165.0,
+      "upside_to_target_mean_pct": 21.4
+    },
+    "forensic_check": {
+      "status": "CLEAN",
+      "ocf_to_net_income_ratio": 1.91,
+      "ni_growing_while_ocf_falling": false,
+      "fcf_payout_ratio_pct": 28.1,
+      "share_dilution_yoy_pct": 0.0,
+      "sbc_to_ocf_pct": null,
+      "sbc_to_revenue_pct": null,
+      "current_debt_mln": null,
+      "cash_and_st_inv_mln": 4494.5,
+      "current_debt_to_cash_ratio": null,
+      "current_debt_share_of_total_pct": null,
+      "red_flags": []
+    },
+    "committee_history": null,
+    "base_score": 60.78,
+    "score_adjustments": [
+      "+3.0 Peers: dyskonto P/E -24.0% do branży",
+      "-3.0 Rewizje EPS w dół (30d)"
+    ]
   },
   {
     "ticker": "LYB",
@@ -152,6 +542,7 @@
     "market_cap_mln": 15234.4,
     "pe_trailing": 11.41,
     "pe_forward": 7.49,
+    "operating_margin_pct": 9.2,
     "dividend_yield_pct": 5.86,
     "revenue_growth_yoy_pct": 10.0,
     "eps_growth_yoy_pct": null,
@@ -167,6 +558,94 @@
     "industry": "Specialty Chemicals",
     "country": "Netherlands",
     "score": 54.63,
-    "yahoo_url": "https://finance.yahoo.com/quote/LYB"
+    "yahoo_url": "https://finance.yahoo.com/quote/LYB",
+    "smart_money": {
+      "market_type": "USA",
+      "short_percent_of_float": 4.88,
+      "short_ratio_days": 2.33,
+      "held_percent_insiders": 19.8,
+      "held_percent_institutions": 77.84,
+      "insider_buys_90d_count": 0,
+      "insider_buys_90d_usd": 0.0,
+      "insider_sales_90d_count": 0,
+      "insider_sales_90d_usd": 0.0,
+      "notable_transactions_90d": [],
+      "flags": [],
+      "bonus_score_delta": 0.0
+    },
+    "peer_comparison": {
+      "scope": "industry:Specialty Chemicals",
+      "peer_count": 3,
+      "peer_median_pe_trailing": 16.29,
+      "peer_median_pe_forward": 13.49,
+      "peer_median_operating_margin_pct": 13.3,
+      "peer_median_revenue_growth_pct": 8.3,
+      "pe_vs_peers_pct": -30.0,
+      "fwd_pe_vs_peers_pct": -44.5,
+      "operating_margin_spread_pp": -4.1,
+      "closest_peers": [
+        {
+          "ticker": "EMN",
+          "name": "Eastman Chemical Company",
+          "pe_trailing": 9.94,
+          "pe_forward": 8.64,
+          "operating_margin_pct": 10.7,
+          "revenue_growth_yoy_pct": 8.3
+        },
+        {
+          "ticker": "PPG",
+          "name": "PPG Industries, Inc.",
+          "pe_trailing": 16.29,
+          "pe_forward": 13.49,
+          "operating_margin_pct": 13.3,
+          "revenue_growth_yoy_pct": 6.6
+        },
+        {
+          "ticker": "APD",
+          "name": "Air Products and Chemicals, Inc",
+          "pe_trailing": 123.92,
+          "pe_forward": 19.08,
+          "operating_margin_pct": 24.3,
+          "revenue_growth_yoy_pct": 12.3
+        }
+      ],
+      "summary": "P/E -30.0% (dyskonto vs mediana 16.29x); marża operacyjna -4.1 pp vs mediana 13.3%"
+    },
+    "analyst_revisions": {
+      "signal": "negative_revisions",
+      "eps_0q_up_30d": 2,
+      "eps_0q_down_30d": 2,
+      "eps_0y_up_30d": 2,
+      "eps_0y_down_30d": 2,
+      "eps_0y_trend_30d_pct": -5.22,
+      "eps_0y_trend_60d_pct": -7.43,
+      "target_mean": 65.44,
+      "target_median": 65.0,
+      "target_low": 50.0,
+      "target_high": 82.0,
+      "upside_to_target_mean_pct": 38.9
+    },
+    "forensic_check": {
+      "status": "WATCH",
+      "ocf_to_net_income_ratio": null,
+      "ni_growing_while_ocf_falling": false,
+      "fcf_payout_ratio_pct": 459.4,
+      "share_dilution_yoy_pct": -1.23,
+      "sbc_to_ocf_pct": 4.0,
+      "sbc_to_revenue_pct": 0.3,
+      "current_debt_mln": 1184.0,
+      "cash_and_st_inv_mln": 3443.0,
+      "current_debt_to_cash_ratio": 0.34,
+      "current_debt_share_of_total_pct": 8.1,
+      "red_flags": [
+        "dividend_safety: FCF Payout Ratio wysoki (459.4% > 85%)"
+      ]
+    },
+    "committee_history": null,
+    "base_score": 54.63,
+    "score_adjustments": [
+      "+3.0 Peers: dyskonto P/E -30.0% do branży",
+      "-3.0 Rewizje EPS w dół (30d)"
+    ]
   }
 ]

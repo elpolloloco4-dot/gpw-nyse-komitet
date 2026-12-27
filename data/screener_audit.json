@@ -1,46 +1,58 @@
 {
-  "generated_at_utc": "2026-12-27T09:54:17.490552+00:00",
-  "generated_at_warsaw": "2026-12-27 10:54 CET",
+  "generated_at_utc": "2026-12-27T11:42:10.106782+00:00",
+  "generated_at_warsaw": "2026-12-27 12:42 CET",
   "scanned_total": 475,
-  "passed_total": 54,
-  "passed_value": 17,
-  "passed_growth": 37,
+  "peer_universe_snapshots": 361,
+  "passed_total": 73,
+  "passed_value": 18,
+  "passed_growth": 55,
+  "shortlist_enriched": 10,
   "selected_count": 5,
   "selected_tickers": [
     {
       "ticker": "MU",
       "market": "NASDAQ",
       "path": "Growth",
-      "score": 98.26
-    },
-    {
-      "ticker": "NVDA",
-      "market": "NASDAQ",
-      "path": "Growth",
-      "score": 95.42
+      "score": 100.0,
+      "forensic_status": "CLEAN",
+      "revisions_signal": "positive_revisions"
     },
     {
       "ticker": "WAS.WA",
       "market": "GPW",
       "path": "Growth",
-      "score": 86.83
+      "score": 89.83,
+      "forensic_status": "CLEAN",
+      "revisions_signal": "unavailable"
+    },
+    {
+      "ticker": "ASB.WA",
+      "market": "GPW",
+      "path": "Growth",
+      "score": 78.84,
+      "forensic_status": "CLEAN",
+      "revisions_signal": "positive_revisions"
     },
     {
       "ticker": "ALR.WA",
       "market": "GPW",
       "path": "Value",
-      "score": 60.78
+      "score": 60.78,
+      "forensic_status": "CLEAN",
+      "revisions_signal": "negative_revisions"
     },
     {
       "ticker": "LYB",
       "market": "NYSE",
       "path": "Value",
-      "score": 54.63
+      "score": 54.63,
+      "forensic_status": "WATCH",
+      "revisions_signal": "negative_revisions"
     }
   ],
   "excluded_china_hk_vie_count": 0,
   "excluded_china_hk_vie_samples": [],
-  "excluded_early_biotech_count": 3,
+  "excluded_early_biotech_count": 4,
   "excluded_early_biotech_samples": [
     {
       "ticker": "RVU.WA",
@@ -56,14 +68,19 @@
       "ticker": "PHR.WA",
       "name": "PHR C.XWAR PLN",
       "reason": "biotech_low_or_no_revenue:1212000"
+    },
+    {
+      "ticker": "SCP.WA",
+      "name": "SCP C.XWAR PLN",
+      "reason": "biotech_low_or_no_revenue:-66000"
     }
   ],
   "filter_rejection_breakdown": {
-    "failed_value_and_growth": 174,
-    "value_no_dip_signal": 18,
+    "failed_value_and_growth": 250,
+    "value_no_dip_signal": 21,
     "no_price_or_info": 5,
-    "mcap_below_200m_pln": 17,
-    "low_gpw_liquidity": 9
+    "mcap_below_200m_pln": 16,
+    "low_gpw_liquidity": 17
   },
-  "errors": 195
+  "errors": 89
 }
